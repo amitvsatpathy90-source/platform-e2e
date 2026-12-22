@@ -1,39 +1,74 @@
+# --- Secrets / credentials / tokens (secrets via environment variables only) ---
+.env
+*.env
+.env.*
+!.env.example
+!*.env.example
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.token
+*_token
+*.credentials
+credentials.json
+.npmrc
+.netrc
+*.pgpass
+.pgpass
+
+# --- PII / local scratch data (run records may carry payload fragments) ---
+*.dump
+*.sql.gz
+*.pgdump
+
+# --- Build output ---
 target/
-!.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
-.kotlin
-
-### IntelliJ IDEA ###
-.idea/modules.xml
-.idea/jarRepositories.xml
-.idea/compiler.xml
-.idea/libraries/
-*.iws
-*.iml
-*.ipr
-
-### Eclipse ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
 build/
-!**/src/main/**/build/
-!**/src/test/**/build/
+out/
+dist/
+*.class
+*.war
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+node_modules/
 
-### VS Code ###
+# --- Logs ---
+*.log
+logs/
+hs_err_pid*.log
+replay_pid*.log
+
+# --- IDE / editor ---
+.idea/
+*.iml
 .vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
 
-### Mac OS ###
+# --- OS caches ---
 .DS_Store
+**/.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# --- AI context files (local to this machine, never published) ---
+.claude/
+CLAUDE.md
+
+# --- Run store data (orchestrator write-ahead logs and approvals ledger) ---
+run-store/
+**/run-store/
