@@ -12,8 +12,8 @@ import io.platform.e2e.orchestrator.catalog.Environment;
 import io.platform.e2e.orchestrator.catalog.Scenario;
 import io.platform.e2e.orchestrator.catalog.ScenarioCatalog;
 import io.platform.e2e.orchestrator.catalog.StaticScenarioCatalog;
-import io.platform.e2e.orchestrator.runrecord.RunLog;
 import io.platform.e2e.orchestrator.runrecord.RunStatus;
+import io.platform.e2e.orchestrator.runstore.RunLog;
 import io.platform.e2e.orchestrator.runstore.FileRunStore;
 
 import java.nio.file.Path;
@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.platform.e2e.orchestrator.runstore.RunLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

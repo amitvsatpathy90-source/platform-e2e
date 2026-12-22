@@ -3,10 +3,10 @@ package io.platform.e2e.orchestrator.runner;
 import io.platform.e2e.orchestrator.catalog.Environment;
 import io.platform.e2e.orchestrator.catalog.Scenario;
 import io.platform.e2e.orchestrator.catalog.ScenarioCatalog;
-import io.platform.e2e.orchestrator.runrecord.RunLog;
 import io.platform.e2e.orchestrator.runrecord.RunStatus;
 import io.platform.e2e.orchestrator.runstore.ApprovalAlreadyUsedException;
 import io.platform.e2e.orchestrator.runstore.NewRun;
+import io.platform.e2e.orchestrator.runstore.RunLog;
 import io.platform.e2e.orchestrator.runstore.RunStore;
 
 import java.time.Clock;
