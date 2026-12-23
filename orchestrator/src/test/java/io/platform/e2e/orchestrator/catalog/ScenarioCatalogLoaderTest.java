@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 class ScenarioCatalogLoaderTest {
 
-    private static final Path SHIPPED = Path.of("contracts/scenario-catalog.json");
+    private static final Path SHIPPED = Path.of("../contracts/scenario-catalog.json");
 
     // ---------------------------------------------------------------------
     // Fixtures

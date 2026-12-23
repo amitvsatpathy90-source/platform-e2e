@@ -136,7 +136,7 @@ class ContractSchemaTest {
 
     @Test
     void shippedCatalogIsValid() throws Exception {
-        String json = Files.readString(Path.of("contracts/scenario-catalog.json"));
+        String json = Files.readString(Path.of("../contracts/scenario-catalog.json"));
         assertEquals(List.of(), ContractSchema.SCENARIO_CATALOG.validate(json));
     }
 
@@ -191,7 +191,7 @@ class ContractSchemaTest {
     void javaRecordsMatchRunRecordSchema() throws Exception {
         Map<String, Object> schema = obj(
                 MAPPER.readValue(
-                        Files.readString(Path.of("contracts/run-record.schema.json")),
+                        Files.readString(Path.of("../contracts/run-record.schema.json")),
                         Map.class));
 
         Set<String> top = props(schema);
