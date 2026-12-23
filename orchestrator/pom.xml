@@ -47,7 +47,7 @@
     <build>
         <resources>
             <resource>
-                <directory>contracts</directory>
+                <directory>../contracts</directory>
                 <targetPath>contracts</targetPath>
             </resource>
         </resources>
