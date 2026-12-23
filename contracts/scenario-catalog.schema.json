@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platform-e2e.invalid/contracts/scenario-catalog.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "scenarios"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    }
+  },
+  "$defs": {
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "environments",
+        "approvalRequired",
+        "maxDurationSeconds",
+        "expect"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{2,47}$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "environments": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "compose",
+              "k8s",
+              "aws"
+            ]
+          }
+        },
+        "approvalRequired": {
+          "type": "boolean"
+        },
+        "maxDurationSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pass",
+            "fail"
+          ],
+          "properties": {
+            "pass": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^V[1-9]$"
+              }
+            },
+            "fail": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^V[1-9]$"
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "environments": {
+                "contains": {
+                  "const": "aws"
+                }
+              }
+            },
+            "required": [
+              "environments"
+            ]
+          },
+          "then": {
+            "properties": {
+              "approvalRequired": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://platform-e2e.invalid/contracts/run-record.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runId",
+    "scenarioId",
+    "environment",
+    "catalogSha256",
+    "contextSha256",
+    "approvalId",
+    "status",
+    "startedAtEpochMs",
+    "endedAtEpochMs",
+    "verify",
+    "evidenceManifestSha256",
+    "entries"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "runId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scenarioId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{2,47}$"
+    },
+    "environment": {
+      "enum": [
+        "compose",
+        "k8s",
+        "aws"
+      ]
+    },
+    "catalogSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "contextSha256": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "approvalId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "RUNNING",
+        "TEARING_DOWN",
+        "PASSED",
+        "FAILED",
+        "ABORTED",
+        "ORPHANED"
+      ]
+    },
+    "startedAtEpochMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "endedAtEpochMs": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "verify": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "passed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^V[1-9]$"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "evidenceManifestSha256": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sha256"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "entry": {
+      "description": "hash = SHA-256 hex over prevHash, seq, atEpochMs, type, payload joined by LF (UTF-8). First prevHash is 64 zeros.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "atEpochMs",
+        "type",
+        "payload",
+        "prevHash",
+        "hash"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "atEpochMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.-]*$"
+        },
+        "payload": {
+          "type": "string"
+        },
+        "prevHash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "hash": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}

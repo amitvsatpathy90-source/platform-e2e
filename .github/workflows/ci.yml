@@ -1,0 +1,32 @@
+# Build and test gate for pushes to main and all PRs.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read  # least privilege
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true  # drop superseded runs
+
+jobs:
+  # Compiles and runs the full test suite.
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # no later step needs the token
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - run: mvn -B -ntp verify

@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "id": "detection-stopped",
+      "title": "Detection service stopped; verify must fail V3",
+      "environments": [
+        "compose",
+        "k8s",
+        "aws"
+      ],
+      "approvalRequired": true,
+      "maxDurationSeconds": 900,
+      "expect": {
+        "pass": [],
+        "fail": [
+          "V3"
+        ]
+      }
+    },
+    {
+      "id": "duplicate-webhook-resend",
+      "title": "Webhook resends deduplicated by the inbox",
+      "environments": [
+        "compose",
+        "aws"
+      ],
+      "approvalRequired": true,
+      "maxDurationSeconds": 900,
+      "expect": {
+        "pass": [
+          "V1",
+          "V2",
+          "V3",
+          "V4",
+          "V5",
+          "V6"
+        ],
+        "fail": []
+      }
+    },
+    {
+      "id": "backend-stall",
+      "title": "Injected ~1 s backend stall (no RPE hook exists yet)",
+      "environments": [
+        "compose",
+        "k8s"
+      ],
+      "approvalRequired": false,
+      "maxDurationSeconds": 600,
+      "expect": {
+        "pass": [
+          "V1",
+          "V2",
+          "V3",
+          "V4",
+          "V5",
+          "V6"
+        ],
+        "fail": []
+      }
+    },
+    {
+      "id": "dlt-poison-record",
+      "title": "Poison record parked in DLT, not lost",
+      "environments": [
+        "compose",
+        "k8s"
+      ],
+      "approvalRequired": false,
+      "maxDurationSeconds": 600,
+      "expect": {
+        "pass": [
+          "V1",
+          "V2",
+          "V3",
+          "V4",
+          "V5",
+          "V6"
+        ],
+        "fail": []
+      }
+    }
+  ]
+}
