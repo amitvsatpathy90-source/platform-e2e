@@ -27,7 +27,7 @@ track of runs whose side effects (AWS resources) were still live.
 
 - Approval consumed before `run.started`: a crash between the two burns the approval.
 - Every `open()` reads every run log. Fine at lab scale; revisit past a few thousand runs.
-- Directory fsync is best-effort [UNVERIFIED]; no power-loss guarantee on every OS.
+- Directory fsync is best-effort; no power-loss guarantee on every OS.
 - Local disk only.
 
 ## Wrong when
