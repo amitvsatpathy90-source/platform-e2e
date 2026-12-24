@@ -13,8 +13,8 @@ import io.platform.e2e.orchestrator.catalog.Scenario;
 import io.platform.e2e.orchestrator.catalog.ScenarioCatalog;
 import io.platform.e2e.orchestrator.catalog.StaticScenarioCatalog;
 import io.platform.e2e.orchestrator.runrecord.RunStatus;
-import io.platform.e2e.orchestrator.runstore.RunLog;
 import io.platform.e2e.orchestrator.runstore.FileRunStore;
+import io.platform.e2e.orchestrator.runstore.RunLog;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -26,7 +26,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.platform.e2e.orchestrator.runstore.RunLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,11 +47,27 @@ class GuardedScenarioRunnerTest {
 
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final FakeRunExecutor executor = new FakeRunExecutor();
-    private final Scenario gated = new Scenario("detection-stopped", "t", Set.of(COMPOSE, AWS), true,
-            Duration.ofMinutes(5), Set.of(), Set.of("V3"));
-    private final Scenario local = new Scenario("backend-stall", "t", Set.of(COMPOSE, K8S), false,
-            Duration.ofMinutes(5), Set.of("V1"), Set.of());
+
+    private final Scenario gated = new Scenario(
+            "detection-stopped",
+            "t",
+            Set.of(COMPOSE, AWS),
+            true,
+            Duration.ofMinutes(5),
+            Set.of(),
+            Set.of("V3"));
+
+    private final Scenario local = new Scenario(
+            "backend-stall",
+            "t",
+            Set.of(COMPOSE, K8S),
+            false,
+            Duration.ofMinutes(5),
+            Set.of("V1"),
+            Set.of());
+
     private final ScenarioCatalog catalog = new StaticScenarioCatalog(List.of(gated, local), SHA);
+
     private FileRunStore store;
     private GuardedScenarioRunner runner;
 
@@ -66,6 +81,8 @@ class GuardedScenarioRunnerTest {
     void close() {
         store.close();
     }
+
+    // helpers --------------------------------------------------------------
 
     private static String id(long n) {
         return new UUID(0L, n).toString();
@@ -87,113 +104,21 @@ class GuardedScenarioRunnerTest {
         return new StartRequest(local.id(), COMPOSE, null);
     }
 
-    private GuardedScenarioRunner restart() { // simulates a process restart over the same store directory
+    /**
+     * Simulates a process restart over the same store directory.
+     */
+    private GuardedScenarioRunner restart() {
         store.close();
         store = FileRunStore.open(root, clock);
         store.reconcile();
         return new GuardedScenarioRunner(catalog, OK, store, new FakeRunExecutor(), clock);
     }
 
-    private void assertRejected(String reason, Executable action) {
-        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, action);
-        assertTrue(ex.getMessage().contains(reason), ex.getMessage());
-        assertEquals(0, executor.startedCount(), "executor must not be reached");
-    }
-
-    @Test
-    void unknownScenarioIsRejected() {
-        assertRejected("not allow-listed", () -> runner.start(new StartRequest("nope", COMPOSE, null)));
-    }
-
-    @Test
-    void scenarioOutsideItsEnvironmentsIsRejected() {
-        assertRejected("not allowed on aws", () -> runner.start(new StartRequest(local.id(), AWS, null)));
-    }
-
-    @Test
-    void awsWithoutApprovalIsRejected() {
-        assertRejected("approval required", () -> runner.start(awsStart(null)));
-    }
-
-    @Test
-    void ungatedLocalScenarioNeedsNoApproval() {
-        assertNotNull(runner.start(localStart()).runId());
-        assertEquals(1, executor.startedCount());
-    }
-
-    @Test
-    void approvalForAnotherEnvironmentIsRejected() {
-        Approval composeOnly = approval(id(1), COMPOSE, SHA, NOW.plusSeconds(60));
-        assertRejected("does not match", () -> runner.start(awsStart(composeOnly)));
-    }
-
-    @Test
-    void approvalFromStaleCatalogIsRejected() {
-        Approval stale = approval(id(2), AWS, "b".repeat(64), NOW.plusSeconds(60));
-        assertRejected("does not match", () -> runner.start(awsStart(stale)));
-    }
-
-    @Test
-    void expiredApprovalIsRejected() {
-        assertRejected("expired", () -> runner.start(awsStart(approval(id(3), AWS, SHA, NOW))));
-    }
-
-    @Test
-    void malformedApprovalIdIsRejected() {
-        assertRejected("malformed", () -> runner.start(awsStart(approval("bad id", AWS, SHA, NOW.plusSeconds(60)))));
-    }
-
-    @Test
-    void approvalCannotBeReplayed() {
-        Approval a = valid(id(4));
-        RunHandle h = runner.start(awsStart(a));
-        executor.finish(h.runId(), RunStatus.PASSED); // frees the environment slot
-        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> runner.start(awsStart(a)));
-        assertTrue(ex.getMessage().contains("already used"));
-    }
-
-    @Test
-    void approvalCannotBeReplayedAfterRestart() {
-        Approval a = valid(id(5));
-        RunHandle h = runner.start(awsStart(a));
-        executor.finish(h.runId(), RunStatus.PASSED);
-        GuardedScenarioRunner restarted = restart();
-        ScenarioRejectedException ex =
-                assertThrows(ScenarioRejectedException.class, () -> restarted.start(awsStart(a)));
-        assertTrue(ex.getMessage().contains("already used"));
-    }
-
-    @Test
-    void secondRunOnBusyEnvironmentIsRejectedUntilFirstEnds() {
-        RunHandle first = runner.start(localStart());
-        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> runner.start(localStart()));
-        assertTrue(ex.getMessage().contains("busy"));
-        executor.finish(first.runId(), RunStatus.PASSED);
-        assertNotNull(runner.start(localStart()));
-    }
-
-    @Test
-    void targetMismatchIsRejected() {
-        TargetVerifier mismatch = env -> {
-            throw new ScenarioRejectedException("target mismatch");
-        };
-        GuardedScenarioRunner strict = new GuardedScenarioRunner(catalog, mismatch, store, executor, clock);
-        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> strict.start(localStart()));
-        assertTrue(ex.getMessage().contains("target mismatch"));
-        assertEquals(0, executor.startedCount());
-    }
-
-    @Test
-    void terminalStatusIsPersisted() {
-        RunHandle h = runner.start(localStart());
-        assertEquals(RunStatus.RUNNING, runner.status(h.runId()));
-        executor.finish(h.runId(), RunStatus.FAILED);
-        assertEquals(RunStatus.FAILED, runner.status(h.runId()));
-    }
-
-    @Test
-    void executorFailureOrphansTheRunAndBlocksTheEnvironment() {
-        RunExecutor broken = new RunExecutor() {
+    /**
+     * Executor whose execute() blows up — used to provoke the orphan path.
+     */
+    private static RunExecutor brokenOnExecute() {
+        return new RunExecutor() {
             @Override
             public void execute(ValidatedStart s, Runnable onTerminal) {
                 throw new IllegalStateException("boom");
@@ -208,31 +133,16 @@ class GuardedScenarioRunnerTest {
             public void abort(String runId) {
             }
         };
-        GuardedScenarioRunner r = new GuardedScenarioRunner(catalog, OK, store, broken, clock);
-        assertThrows(IllegalStateException.class, () -> r.start(localStart()));
-        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> r.start(localStart()));
-        assertTrue(ex.getMessage().contains("orphaned"));
     }
 
-    @Test
-    void orphanedRunBlocksEnvironmentUntilCleared() {
-        RunHandle h = runner.start(localStart()); // never finished: simulates a crash
-        GuardedScenarioRunner restarted = restart();
-        ScenarioRejectedException ex =
-                assertThrows(ScenarioRejectedException.class, () -> restarted.start(localStart()));
-        assertTrue(ex.getMessage().contains("orphaned"));
-        assertEquals(RunStatus.ORPHANED, restarted.status(h.runId()));
-        store.clearOrphan(h.runId(), "teardown verified: no tasks");
-        assertNotNull(restarted.start(localStart()));
-    }
-
-    @Test
-    void executorCannotForgeLifecycleEntries() {
-        AtomicReference<RunLog> log = new AtomicReference<>();
-        RunExecutor capture = new RunExecutor() {
+    /**
+     * Executor that hands its RunLog back to the test via the given sink.
+     */
+    private static RunExecutor capturingLog(AtomicReference<RunLog> sink) {
+        return new RunExecutor() {
             @Override
             public void execute(ValidatedStart s, Runnable onTerminal) {
-                log.set(s.log());
+                sink.set(s.log());
             }
 
             @Override
@@ -244,9 +154,188 @@ class GuardedScenarioRunnerTest {
             public void abort(String runId) {
             }
         };
-        RunHandle h = new GuardedScenarioRunner(catalog, OK, store, capture, clock).start(localStart());
-        assertThrows(IllegalArgumentException.class, () -> log.get().append("run.terminal", "PASSED"));
-        log.get().append("compose.stop.begin", "rpe-detection");
+    }
+
+    private void assertRejected(String reason, Executable action) {
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, action);
+        assertTrue(ex.getMessage().contains(reason), ex.getMessage());
+        assertEquals(0, executor.startedCount(), "executor must not be reached");
+    }
+
+    // allow-list and environment guards ------------------------------------
+
+    @Test
+    void unknownScenarioIsRejected() {
+        var req = new StartRequest("nope", COMPOSE, null);
+        assertRejected("not allow-listed", () -> runner.start(req));
+    }
+
+    @Test
+    void scenarioOutsideItsEnvironmentsIsRejected() {
+        var req = new StartRequest(local.id(), AWS, null);
+        assertRejected("not allowed on aws", () -> runner.start(req));
+    }
+
+    @Test
+    void ungatedLocalScenarioNeedsNoApproval() {
+        assertNotNull(runner.start(localStart()).runId());
+        assertEquals(1, executor.startedCount());
+    }
+
+    // approval guards ------------------------------------------------------
+
+    @Test
+    void awsWithoutApprovalIsRejected() {
+        var req = awsStart(null);
+        assertRejected("approval required", () -> runner.start(req));
+    }
+
+    @Test
+    void approvalForAnotherEnvironmentIsRejected() {
+        Approval composeOnly = approval(id(1), COMPOSE, SHA, NOW.plusSeconds(60));
+        var req = awsStart(composeOnly);
+        assertRejected("does not match", () -> runner.start(req));
+    }
+
+    @Test
+    void approvalFromStaleCatalogIsRejected() {
+        Approval stale = approval(id(2), AWS, "b".repeat(64), NOW.plusSeconds(60));
+        var req = awsStart(stale);
+        assertRejected("does not match", () -> runner.start(req));
+    }
+
+    @Test
+    void expiredApprovalIsRejected() {
+        var req = awsStart(approval(id(3), AWS, SHA, NOW));
+        assertRejected("expired", () -> runner.start(req));
+    }
+
+    @Test
+    void malformedApprovalIdIsRejected() {
+        var req = awsStart(approval("bad id", AWS, SHA, NOW.plusSeconds(60)));
+        assertRejected("malformed", () -> runner.start(req));
+    }
+
+    @Test
+    void approvalCannotBeReplayed() {
+        Approval a = valid(id(4));
+        RunHandle h = runner.start(awsStart(a));
+        executor.finish(h.runId(), RunStatus.PASSED); // frees the environment slot
+
+        var replay = awsStart(a);
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> runner.start(replay));
+
+        assertTrue(ex.getMessage().contains("already used"));
+    }
+
+    @Test
+    void approvalCannotBeReplayedAfterRestart() {
+        Approval a = valid(id(5));
+        RunHandle h = runner.start(awsStart(a));
+        executor.finish(h.runId(), RunStatus.PASSED);
+
+        GuardedScenarioRunner restarted = restart();
+        var replay = awsStart(a);
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> restarted.start(replay));
+
+        assertTrue(ex.getMessage().contains("already used"));
+    }
+
+    // environment slot guards ----------------------------------------------
+
+    @Test
+    void secondRunOnBusyEnvironmentIsRejectedUntilFirstEnds() {
+        RunHandle first = runner.start(localStart());
+
+        var second = localStart();
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> runner.start(second));
+        assertTrue(ex.getMessage().contains("busy"));
+
+        executor.finish(first.runId(), RunStatus.PASSED);
+        assertNotNull(runner.start(localStart()));
+    }
+
+    @Test
+    void targetMismatchIsRejected() {
+        TargetVerifier mismatch = env -> {
+            throw new ScenarioRejectedException("target mismatch");
+        };
+        GuardedScenarioRunner strict = new GuardedScenarioRunner(catalog, mismatch, store, executor, clock);
+
+        var req = localStart();
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> strict.start(req));
+
+        assertTrue(ex.getMessage().contains("target mismatch"));
+        assertEquals(0, executor.startedCount());
+    }
+
+    // status persistence ---------------------------------------------------
+
+    @Test
+    void terminalStatusIsPersisted() {
+        RunHandle h = runner.start(localStart());
+        assertEquals(RunStatus.RUNNING, runner.status(h.runId()));
+
+        executor.finish(h.runId(), RunStatus.FAILED);
+        assertEquals(RunStatus.FAILED, runner.status(h.runId()));
+    }
+
+    // failure and orphan handling ------------------------------------------
+
+    @Test
+    void executorFailureOrphansTheRunAndBlocksTheEnvironment() {
+        GuardedScenarioRunner r = new GuardedScenarioRunner(catalog, OK, store, brokenOnExecute(), clock);
+
+        var first = localStart();
+        assertThrows(IllegalStateException.class, () -> r.start(first));
+
+        var second = localStart();
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> r.start(second));
+
+        assertTrue(ex.getMessage().contains("orphaned"));
+    }
+
+    @Test
+    void orphanedRunBlocksEnvironmentUntilCleared() {
+        RunHandle h = runner.start(localStart()); // never finished: simulates a crash
+
+        GuardedScenarioRunner restarted = restart();
+        var req = localStart();
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> restarted.start(req));
+
+        assertTrue(ex.getMessage().contains("orphaned"));
+        assertEquals(RunStatus.ORPHANED, restarted.status(h.runId()));
+
+        store.clearOrphan(h.runId(), "teardown verified: no tasks");
+        assertNotNull(restarted.start(localStart()));
+    }
+
+    @Test
+    void executorReportedOrphanBlocksEnvironmentWithoutRestart() {
+        String runId = runner.start(localStart()).runId();
+
+        executor.finish(runId, RunStatus.ORPHANED);
+
+        assertEquals(RunStatus.ORPHANED, runner.status(runId));
+        assertTrue(store.isBlocked(COMPOSE));
+
+        var req = localStart();
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> runner.start(req));
+
+        assertTrue(ex.getMessage().contains("blocked"), ex.getMessage());
+    }
+
+    // ------------------------------------------------------------------ log forging guard
+
+    @Test
+    void executorCannotForgeLifecycleEntries() {
+        AtomicReference<RunLog> sink = new AtomicReference<>();
+        RunHandle h = new GuardedScenarioRunner(catalog, OK, store, capturingLog(sink), clock).start(localStart());
+
+        RunLog log = sink.get();
+        assertThrows(IllegalArgumentException.class, () -> log.append("run.terminal", "PASSED"));
+
+        log.append("compose.stop.begin", "rpe-detection");
         assertEquals(2, store.load(h.runId()).entries().size());
     }
 }

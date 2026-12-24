@@ -65,6 +65,7 @@ public final class ScenarioCatalogLoader {
 
             // Hash over raw bytes, not re-serialised JSON.
             return new StaticScenarioCatalog(scenarios, sha256(raw));
+
         } catch (IllegalArgumentException e) {
             // Scenario invariants, duplicate ids, unknown environment.
             throw new CatalogLoadException(

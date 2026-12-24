@@ -61,17 +61,16 @@ class ScenarioCatalogLoaderTest {
 
     @Test
     void rejectsAwsScenarioWithoutApproval() {
-        assertThrows(
-                CatalogLoadException.class,
-                () -> ScenarioCatalogLoader.parse(
-                        catalog(scenario("aws-no-gate", "\"aws\"", false))));
+        byte[] payload = catalog(scenario("aws-no-gate", "\"aws\"", false));
+
+        assertThrows(CatalogLoadException.class, () -> ScenarioCatalogLoader.parse(payload));
     }
 
     @Test
     void rejectsMalformedJson() {
-        assertThrows(
-                CatalogLoadException.class,
-                () -> ScenarioCatalogLoader.parse(bytes("{\"schemaVersion\":1,")));
+        byte[] payload = bytes("{\"schemaVersion\":1,");
+
+        assertThrows(CatalogLoadException.class, () -> ScenarioCatalogLoader.parse(payload));
     }
 
     @Test
