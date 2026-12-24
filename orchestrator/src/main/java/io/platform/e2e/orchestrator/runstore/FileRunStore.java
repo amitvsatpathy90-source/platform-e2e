@@ -12,11 +12,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * File-backed run store. Single writer, local disk only.
  */
 public final class FileRunStore implements RunStore, AutoCloseable {
+
+    private static final Pattern VERIFY_PAYLOAD = Pattern.compile("V[1-9]:(true|false)"); // matches record schema ids
 
     private final Clock clock;
     private final DurableFiles files = new DurableFiles();
@@ -67,9 +70,26 @@ public final class FileRunStore implements RunStore, AutoCloseable {
         return load(run.runId());
     }
 
+    /**
+     * Validates and durably appends one entry to a run.
+     */
     @Override
     public synchronized void append(String runId, String type, String payload) {
+
+        requireValidPayload(type, payload); // log entries are permanent
         log.append(runId, clock.millis(), type, payload);
+    }
+
+    /**
+     * Rejects payloads that the projection cannot read back faithfully.
+     *
+     * @throws IllegalArgumentException if a verify result is malformed
+     */
+    private static void requireValidPayload(String type, String payload) {
+        if (!RunProjection.TYPE_VERIFY_RESULT.equals(type)) return;
+        if (payload == null || !VERIFY_PAYLOAD.matcher(payload).matches()) {
+            throw new IllegalArgumentException("verify.result payload must be V<1-9>:<true|false>");
+        }
     }
 
     @Override
