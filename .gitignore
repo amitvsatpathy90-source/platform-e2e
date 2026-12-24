@@ -72,3 +72,7 @@ CLAUDE.md
 # --- Run store data (orchestrator write-ahead logs and approvals ledger) ---
 run-store/
 **/run-store/
+
+secrets.yml
+secrets.yaml
+secrets.json

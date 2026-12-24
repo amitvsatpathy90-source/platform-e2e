@@ -1,6 +1,6 @@
 package io.platform.e2e.orchestrator.contract;
 
-import com.networknt.schema.Error; // [UNVERIFIED] package of Error in 3.x
+import com.networknt.schema.Error;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
@@ -57,7 +57,7 @@ public final class ContractSchema {
                         executionContext.executionConfig(c -> c.formatAssertionsEnabled(true));
                     })
                     .stream()
-                    .map(Error::getMessage) // [UNVERIFIED] accessor name
+                    .map(Error::getMessage)
                     .toList();
         } catch (RuntimeException e) {
             return List.of("unprocessable document: " + e.getClass().getSimpleName());
