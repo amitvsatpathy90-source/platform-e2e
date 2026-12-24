@@ -4,7 +4,6 @@ import static java.util.stream.Collectors.joining;
 import static java.util.stream.Collectors.toCollection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.platform.e2e.orchestrator.catalog.Environment;
 import io.platform.e2e.orchestrator.runrecord.RunEntry;
@@ -124,11 +123,12 @@ class ContractSchemaTest {
         return new TreeSet<>(obj(node.get("properties")).keySet());
     }
 
-    private static Set<String> components(Class<?> record) {
-        return Arrays.stream(record.getRecordComponents())
+    private static Set<String> components(Class<?> contractRecord) {
+        return Arrays.stream(contractRecord.getRecordComponents())
                 .map(RecordComponent::getName)
                 .collect(toCollection(TreeSet::new));
     }
+
 
     // ---------------------------------------------------------------------
     // Catalog schema tests

@@ -2,10 +2,7 @@ package io.platform.e2e.orchestrator.runstore;
 
 import static io.platform.e2e.orchestrator.catalog.Environment.AWS;
 import static io.platform.e2e.orchestrator.catalog.Environment.COMPOSE;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 import io.platform.e2e.orchestrator.catalog.Environment;
 import io.platform.e2e.orchestrator.contract.ContractSchema;
@@ -48,9 +45,17 @@ class FileRunStoreTest {
         store.close();
     }
 
+    // helpers --------------------------------------------------------------
+
     private void reopen() {
         store.close();
         store = FileRunStore.open(root, clock);
+    }
+
+    private void openAndClose() {
+        try (FileRunStore unexpected = FileRunStore.open(root, clock)) {
+            fail("Expected FileRunStore.open to throw, but opened " + unexpected);
+        }
     }
 
     private static String uuid() {
@@ -65,13 +70,18 @@ class FileRunStoreTest {
         return root.resolve("runs").resolve(r.runId() + ".jsonl");
     }
 
+    // approval uniqueness --------------------------------------------------
+
     @Test
     void approvalStaysConsumedAcrossReopen() {
         String approval = uuid();
         NewRun first = run(approval, AWS);
         store.begin(first);
+
         reopen();
-        assertThrows(ApprovalAlreadyUsedException.class, () -> store.begin(run(approval, AWS)));
+
+        NewRun replay = run(approval, AWS);
+        assertThrows(ApprovalAlreadyUsedException.class, () -> store.begin(replay));
         assertEquals(RunStatus.RUNNING, store.load(first.runId()).status());
     }
 
@@ -79,8 +89,12 @@ class FileRunStoreTest {
     void approvalCannotBeUsedTwiceInOneSession() {
         String approval = uuid();
         store.begin(run(approval, AWS));
-        assertThrows(ApprovalAlreadyUsedException.class, () -> store.begin(run(approval, AWS)));
+
+        NewRun replay = run(approval, AWS);
+        assertThrows(ApprovalAlreadyUsedException.class, () -> store.begin(replay));
     }
+
+    // append, hash chain, and schema ---------------------------------------
 
     @Test
     void appendExtendsAValidChainAndFoldsVerifyResults() {
@@ -88,6 +102,7 @@ class FileRunStoreTest {
         store.begin(r);
         store.append(r.runId(), "compose.stop.begin", "rpe-detection");
         store.append(r.runId(), "verify.result", "V3:false");
+
         RunRecord rec = store.load(r.runId());
         assertEquals(3, rec.entries().size());
         assertTrue(RunEntry.verify(rec.entries()));
@@ -100,6 +115,7 @@ class FileRunStoreTest {
         store.begin(r);
         store.append(r.runId(), "verify.result", "V3:false");
         store.append(r.runId(), "run.terminal", "PASSED");
+
         RunRecord rec = store.load(r.runId());
         assertEquals(RunStatus.PASSED, rec.status());
         assertEquals(List.of(), ContractSchema.RUN_RECORD.validate(RunRecordJson.toJson(rec)));
@@ -111,16 +127,22 @@ class FileRunStoreTest {
         store.begin(r);
         String nasty = "line1\nline2 \"quoted\" \\ tab\t";
         store.append(r.runId(), "note.added", nasty);
+
         reopen();
+
         assertEquals(nasty, store.load(r.runId()).entries().getLast().payload());
     }
+
+    // reconcile and orphan handling ----------------------------------------
 
     @Test
     void reconcileOrphansUnfinishedRunAndBlocksItsEnvironment() {
         NewRun r = run(null, AWS);
         store.begin(r);
         store.append(r.runId(), "aws.apply.begin", "vpc");
+
         reopen();
+
         assertEquals(List.of(r.runId()), store.reconcile());
         RunRecord rec = store.load(r.runId());
         assertEquals(RunStatus.ORPHANED, rec.status());
@@ -128,10 +150,13 @@ class FileRunStoreTest {
         assertTrue(store.isBlocked(AWS));
         assertFalse(store.isBlocked(COMPOSE));
         assertEquals(List.of(), store.reconcile()); // idempotent
+
         reopen();
         assertTrue(store.isBlocked(AWS)); // block survives another restart
+
         store.clearOrphan(r.runId(), "teardown verified: cluster inactive");
         assertFalse(store.isBlocked(AWS));
+
         reopen();
         assertFalse(store.isBlocked(AWS));
     }
@@ -141,7 +166,9 @@ class FileRunStoreTest {
         NewRun r = run(null, COMPOSE);
         store.begin(r);
         store.append(r.runId(), "run.terminal", "PASSED");
+
         reopen();
+
         assertEquals(List.of(), store.reconcile());
         assertEquals(RunStatus.PASSED, store.load(r.runId()).status());
     }
@@ -150,9 +177,13 @@ class FileRunStoreTest {
     void clearOrphanChecksPreconditions() {
         NewRun r = run(null, COMPOSE);
         store.begin(r);
-        assertThrows(IllegalStateException.class, () -> store.clearOrphan(r.runId(), "note"));
-        assertThrows(IllegalArgumentException.class, () -> store.clearOrphan(r.runId(), "  "));
+        String runId = r.runId();
+
+        assertThrows(IllegalStateException.class, () -> store.clearOrphan(runId, "note"));
+        assertThrows(IllegalArgumentException.class, () -> store.clearOrphan(runId, "  "));
     }
+
+    // corruption, locking, and path guards ---------------------------------
 
     @Test
     void tornTrailingLineIsDiscardedOnOpen() throws Exception {
@@ -160,7 +191,9 @@ class FileRunStoreTest {
         store.begin(r);
         store.close();
         Files.writeString(runFile(r), "{\"seq\":1,\"atEp", StandardOpenOption.APPEND);
+
         store = FileRunStore.open(root, clock);
+
         assertEquals(1, store.load(r.runId()).entries().size());
         store.append(r.runId(), "compose.stop.begin", "x");
         assertEquals(2, store.load(r.runId()).entries().size());
@@ -172,12 +205,13 @@ class FileRunStoreTest {
         store.begin(r);
         store.close();
         Files.writeString(runFile(r), Files.readString(runFile(r)).replace(SHA, "b".repeat(64)));
-        assertThrows(RunStoreCorruptException.class, () -> FileRunStore.open(root, clock));
+
+        assertThrows(RunStoreCorruptException.class, this::openAndClose);
     }
 
     @Test
     void secondInstanceOnSameDirectoryIsRefused() {
-        assertThrows(RunStoreException.class, () -> FileRunStore.open(root, clock));
+        assertThrows(RunStoreException.class, this::openAndClose);
     }
 
     @Test

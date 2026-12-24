@@ -16,9 +16,9 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Single enforcement point: allow-list, environment, approval, target identity, orphan block, single-flight.
- * Fail-closed: any unmet check throws ScenarioRejectedException before the executor is touched.
- * The run store is the source of truth for run state and consumed approvals.
+ * Single enforcement point for starting scenario runs.
+ * Fail-closed: a rejected request never reaches the executor.
+ * The run store is the source of truth for run state and approvals.
  */
 public final class GuardedScenarioRunner implements ScenarioRunner {
 
@@ -40,44 +40,33 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
         this.clock = clock;
     }
 
+    /**
+     * Admits the request, reserves the environment and launches the run.
+     *
+     * @throws ScenarioRejectedException if any guard fails
+     */
     @Override
     public RunHandle start(StartRequest req) {
-        Scenario scenario = catalog.find(req.scenarioId())
-                .orElseThrow(() -> new ScenarioRejectedException("scenario not allow-listed"));
+        Scenario scenario = allowedScenario(req);
         Environment env = req.environment();
-        if (!scenario.environments().contains(env)) {
-            throw new ScenarioRejectedException("scenario not allowed on " + env.wire());
-        }
-        boolean needsApproval = scenario.approvalRequired() || env == Environment.AWS;
-        if (needsApproval) checkApproval(req, scenario);
-        verifier.verify(env);
-        if (store.isBlocked(env)) {
-            throw new ScenarioRejectedException("environment blocked by an uncleared orphaned run");
-        }
+        String approvalId = checkApproval(req, scenario);
+        checkTarget(env);
 
-        String runId = UUID.randomUUID().toString();
-        if (active.putIfAbsent(env, runId) != null) throw new ScenarioRejectedException("environment busy");
+        String runId = reserve(env);
         boolean started = false;
         try {
-            String approvalId = needsApproval ? req.approval().approvalId() : null;
-            store.begin(new NewRun(runId, scenario.id(), env, catalog.sha256(), null, approvalId, clock.millis()));
-            RunLog log = (type, payload) -> {
-                if (RESERVED.contains(type)) throw new IllegalArgumentException("reserved entry type: " + type);
-                store.append(runId, type, payload);
-            };
-            try {
-                executor.execute(new ValidatedStart(runId, scenario, env, approvalId, log),
-                        () -> onTerminal(runId, env));
-            } catch (RuntimeException e) {
-                // side effects unknown: block the environment until an operator verifies teardown
-                store.markOrphaned(runId, "executor failed during start: " + e.getClass().getSimpleName());
-                throw e;
-            }
+            record(runId, scenario, env, approvalId);
+            ValidatedStart validatedStart = new ValidatedStart(
+                    runId,
+                    scenario,
+                    env,
+                    approvalId,
+                    logFor(runId)
+            );
+            launch(validatedStart);
             started = true;
-        } catch (ApprovalAlreadyUsedException e) {
-            throw new ScenarioRejectedException("approval already used");
         } finally {
-            if (!started) active.remove(env, runId);
+            if (!started) active.remove(env, runId); // release the slot on any failure
         }
         return new RunHandle(runId);
     }
@@ -92,26 +81,118 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
         executor.abort(runId);
     }
 
-    private void onTerminal(String runId, Environment env) {
-        RunStatus s = executor.status(runId);
-        if (s != null && s.isTerminal()) {
-            store.append(runId, "run.terminal", s.name());
-        } else {
-            store.markOrphaned(runId, "terminal callback with status " + s);
+    /**
+     * Resolves the scenario and confirms it may run on the requested environment.
+     */
+    private Scenario allowedScenario(StartRequest req) {
+        Scenario scenario = catalog.find(req.scenarioId())
+                .orElseThrow(() -> new ScenarioRejectedException("scenario not allow-listed"));
+        if (!scenario.environments().contains(req.environment())) {
+            throw new ScenarioRejectedException("scenario not allowed on " + req.environment().wire());
         }
-        active.remove(env, runId); // a failed append above leaves the slot held (fail-closed)
+        return scenario;
     }
 
-    private void checkApproval(StartRequest req, Scenario scenario) {
+    /**
+     * Validates the approval when one is required.
+     *
+     * @return the approval id to consume, or null if none is required
+     */
+    private String checkApproval(StartRequest req, Scenario scenario) {
+        if (!scenario.approvalRequired() && req.environment() != Environment.AWS) return null;
+
         Approval a = req.approval();
         if (a == null) throw new ScenarioRejectedException("approval required");
+
         if (!RunStore.UUID_PATTERN.matcher(a.approvalId()).matches()) {
             throw new ScenarioRejectedException("malformed approval id");
         }
+
         boolean bound = a.scenarioId().equals(scenario.id())
                 && a.environment() == req.environment()
                 && a.catalogSha256().equals(catalog.sha256()); // stale after any catalog change
+
         if (!bound) throw new ScenarioRejectedException("approval does not match request");
+
         if (!a.expiresAt().isAfter(clock.instant())) throw new ScenarioRejectedException("approval expired");
+        
+        return a.approvalId();
+    }
+
+    /**
+     * Confirms target identity and that no uncleared orphan blocks it.
+     */
+    private void checkTarget(Environment env) {
+        verifier.verify(env);
+        if (store.isBlocked(env)) {
+            throw new ScenarioRejectedException("environment blocked by an uncleared orphaned run");
+        }
+    }
+
+    /**
+     * Takes the environment's single run slot.
+     *
+     * @return the new run id
+     */
+    private String reserve(Environment env) {
+        String runId = UUID.randomUUID().toString();
+        if (active.putIfAbsent(env, runId) != null) throw new ScenarioRejectedException("environment busy");
+        return runId;
+    }
+
+    /**
+     * Persists the run start and consumes the approval.
+     */
+    private void record(String runId, Scenario scenario, Environment env, String approvalId) {
+        try {
+            NewRun newRun = new NewRun(
+                    runId,
+                    scenario.id(),
+                    env,
+                    catalog.sha256(),
+                    null,
+                    approvalId,
+                    clock.millis()
+            );
+            store.begin(newRun);
+        } catch (ApprovalAlreadyUsedException e) {
+            throw new ScenarioRejectedException("approval already used");
+        }
+    }
+
+    /**
+     * Returns a write-ahead log that refuses lifecycle entry types.
+     */
+    private RunLog logFor(String runId) {
+        return (type, payload) -> {
+            if (RESERVED.contains(type)) throw new IllegalArgumentException("reserved entry type: " + type);
+            store.append(runId, type, payload);
+        };
+    }
+
+    /**
+     * Hands the run to the executor; a failed start orphans the run.
+     */
+    private void launch(ValidatedStart start) {
+        try {
+            executor.execute(start, () -> onTerminal(start.runId(), start.environment()));
+        } catch (RuntimeException e) {
+            // side effects unknown: block until an operator verifies teardown
+            store.markOrphaned(start.runId(), "executor failed during start: " + e.getClass().getSimpleName());
+            throw e;
+        }
+    }
+
+    /**
+     * Records the outcome and frees the environment slot; orphans stay blocked.
+     */
+    private void onTerminal(String runId, Environment env) {
+        RunStatus s = executor.status(runId);
+        if (s != null && s.isTerminal() && s != RunStatus.ORPHANED) {
+            store.append(runId, "run.terminal", s.name());
+        } else {
+            store.markOrphaned(runId, "terminal callback with status " + s); // blocks the environment
+        }
+        active.remove(env, runId); // a failed append above keeps the slot held
     }
 }

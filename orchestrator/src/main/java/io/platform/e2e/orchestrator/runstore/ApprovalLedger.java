@@ -41,13 +41,16 @@ final class ApprovalLedger {
      * Durably marks an approval as used.
      */
     void consume(String approvalId, String runId, long atEpochMs) {
+
         requireValidApprovalId(approvalId);
+
         if (consumed.contains(approvalId)) {
             throw new ApprovalAlreadyUsedException(approvalId);
         }
 
         String line = String.join(COLUMN_SEPARATOR,
                 approvalId, runId, Long.toString(atEpochMs)) + "\n";
+
         files.append(file, line);
 
         consumed.add(approvalId); // only after the write is durable
