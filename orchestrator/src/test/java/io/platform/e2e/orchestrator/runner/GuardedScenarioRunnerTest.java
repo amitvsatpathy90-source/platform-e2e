@@ -16,6 +16,8 @@ import io.platform.e2e.orchestrator.runrecord.RunStatus;
 import io.platform.e2e.orchestrator.runstore.FileRunStore;
 import io.platform.e2e.orchestrator.runstore.RunLog;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.platform.e2e.orchestrator.runstore.RunStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -337,5 +340,42 @@ class GuardedScenarioRunnerTest {
 
         log.append("compose.stop.begin", "rpe-detection");
         assertEquals(2, store.load(h.runId()).entries().size());
+    }
+
+    /**
+     * An orphan landing after the block check must not admit a run.
+     */
+    @Test
+    void orphanReportedAfterBlockCheckCannotAdmitAnotherRun() {
+        AtomicReference<Runnable> afterCheck = new AtomicReference<>(() -> {
+        });
+        var race = new GuardedScenarioRunner(catalog, OK, hooked(afterCheck), executor, clock);
+        String first = race.start(localStart()).runId();
+        afterCheck.set(() -> executor.finish(first, RunStatus.ORPHANED)); // forces the interleaving
+
+        var second = localStart();
+        assertThrows(ScenarioRejectedException.class, () -> race.start(second));
+        assertEquals(1, executor.startedCount());
+    }
+
+    /**
+     * Real store that runs a one-shot hook after isBlocked.
+     */
+    private RunStore hooked(AtomicReference<Runnable> afterCheck) {
+        return (RunStore) Proxy.newProxyInstance(
+                RunStore.class.getClassLoader(),
+                new Class<?>[]{RunStore.class},
+                (proxy, method, args) -> {
+                    try {
+                        Object result = method.invoke(store, args);
+                        if (method.getName().equals("isBlocked")) {
+                            afterCheck.getAndSet(() -> {
+                            }).run();
+                        }
+                        return result;
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause(); // to preserve the original exception
+                    }
+                });
     }
 }

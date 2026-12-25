@@ -50,11 +50,13 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
         Scenario scenario = allowedScenario(req);
         Environment env = req.environment();
         String approvalId = checkApproval(req, scenario);
-        checkTarget(env);
+
+        verifier.verify(env); // verify environment
 
         String runId = reserve(env);
         boolean started = false;
         try {
+            checkNotBlocked(env); // after reserve check availability to close check-then-act race
             record(runId, scenario, env, approvalId);
             ValidatedStart validatedStart = new ValidatedStart(
                     runId,
@@ -120,10 +122,9 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
     }
 
     /**
-     * Confirms target identity and that no uncleared orphan blocks it.
+     * Rejects an environment with an uncleared orphan. Caller holds its slot.
      */
-    private void checkTarget(Environment env) {
-        verifier.verify(env);
+    private void checkNotBlocked(Environment env) {
         if (store.isBlocked(env)) {
             throw new ScenarioRejectedException("environment blocked by an uncleared orphaned run");
         }
