@@ -17,7 +17,9 @@ final class RunProjection {
     private static final String TYPE_RUN_STARTED = "run.started";
     private static final String TYPE_RUN_TERMINAL = "run.terminal";
     private static final String TYPE_RUN_ORPHANED = "run.orphaned";
-    private static final String TYPE_VERIFY_RESULT = "verify.result";
+
+    static final String TYPE_VERIFY_RESULT = "verify.result";
+
     private static final String TYPE_EVIDENCE_MANIFEST = "evidence.manifest";
     private static final String TYPE_ORPHAN_CLEARED = "orphan.cleared";
 

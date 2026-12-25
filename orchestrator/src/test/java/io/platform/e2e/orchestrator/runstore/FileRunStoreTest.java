@@ -63,7 +63,15 @@ class FileRunStoreTest {
     }
 
     private static NewRun run(String approvalId, Environment env) {
-        return new NewRun(uuid(), "detection-stopped", env, SHA, null, approvalId, 1_000L);
+        return new NewRun(
+                uuid(),
+                "detection-stopped",
+                env,
+                SHA,
+                null,
+                approvalId,
+                1_000L
+        );
     }
 
     private Path runFile(NewRun r) {
@@ -218,5 +226,22 @@ class FileRunStoreTest {
     void runIdCannotEscapeTheStoreDirectory() {
         assertThrows(IllegalArgumentException.class, () -> store.load("../../etc/passwd"));
         assertThrows(IllegalArgumentException.class, () -> store.append("../evil", "note.added", "x"));
+    }
+
+    /**
+     * A bad verify payload must never reach disk or break reopen.
+     */
+    @Test
+    void malformedVerifyResultIsRejectedBeforeItIsPersisted() {
+        NewRun r = run(null, COMPOSE);
+        store.begin(r);
+        String runId = r.runId();
+
+        for (String bad : new String[]{"V3", "V3:yes", "V0:true", "V3:false ", "", null}) {
+            assertThrows(IllegalArgumentException.class, () -> store.append(runId, "verify.result", bad), bad);
+        }
+
+        reopen();
+        assertEquals(1, store.load(runId).entries().size()); // only run.started
     }
 }
