@@ -22,10 +22,14 @@ public record Scenario(String id, String title, Set<Environment> environments, b
 
         if (environments.isEmpty()) throw new IllegalArgumentException("no environments: " + id);
 
-        if (maxDuration.isZero() || maxDuration.isNegative()) throw new IllegalArgumentException("bad duration: " + id);
+        if (maxDuration.isZero() || maxDuration.isNegative()) {
+
+            throw new IllegalArgumentException("bad duration: " + id);
+        }
 
         // Mirrors the schema if/then: aws always needs approval.
         if (environments.contains(Environment.AWS) && !approvalRequired) {
+
             throw new IllegalArgumentException("aws scenario must require approval: " + id);
         }
     }

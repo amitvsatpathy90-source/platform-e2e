@@ -7,6 +7,7 @@ public enum RunStatus {
     RUNNING, TEARING_DOWN, PASSED, FAILED, ABORTED, ORPHANED;
 
     public boolean isTerminal() {
+
         return this == PASSED || this == FAILED || this == ABORTED || this == ORPHANED;
     }
 }

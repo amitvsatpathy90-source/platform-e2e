@@ -15,17 +15,20 @@ public final class FakeRunExecutor implements RunExecutor {
 
     @Override
     public void execute(ValidatedStart start, Runnable onTerminal) {
+
         statuses.put(start.runId(), RunStatus.RUNNING);
         terminals.put(start.runId(), onTerminal);
     }
 
     @Override
     public RunStatus status(String runId) {
+
         return statuses.get(runId);
     }
 
     @Override
     public void abort(String runId) {
+
         finish(runId, RunStatus.ABORTED);
     }
 
@@ -33,7 +36,9 @@ public final class FakeRunExecutor implements RunExecutor {
      * Test hook: drive a run to a terminal status.
      */
     public void finish(String runId, RunStatus terminal) {
+
         statuses.put(runId, terminal);
+
         Runnable r = terminals.remove(runId);
 
         if (r != null) r.run();

@@ -32,26 +32,36 @@ class ContractSchemaTest {
     // ---------------------------------------------------------------------
 
     private static RunEntry e0() {
-        return RunEntry.append(null, 1_000L, "run.started", "ok");
+
+        RunEntry previous = null;
+
+        long atEpochMs = 1_000L;
+        String type = "run.started";
+        String payload = "ok";
+
+        return RunEntry.append(previous, atEpochMs, type, payload);
     }
 
     private static RunRecord runRecord() {
+        long startedAtMs = 1_000L;
+        long finishedAtMs = 2_000L;
+
         RunEntry e0 = e0();
-        RunEntry e1 = RunEntry.append(e0, 2_000L, "verify.done", "ok");
+        RunEntry e1 = RunEntry.append(e0, finishedAtMs, "verify.done", "ok");
 
         return new RunRecord(
-                UUID.randomUUID().toString(),
-                "detection-stopped",
-                Environment.AWS,
-                "a".repeat(64),
-                null,
-                UUID.randomUUID().toString(),
-                RunStatus.PASSED,
-                1_000L,
-                2_000L,
-                List.of(new RunRecord.VerifyResult("V3", false)),
-                null,
-                List.of(e0, e1));
+                UUID.randomUUID().toString(), // runId
+                "detection-stopped", // scenario
+                Environment.AWS, // environment
+                "a".repeat(64), // catalogHash
+                null, // null context artifact for test
+                UUID.randomUUID().toString(), // approvalId
+                RunStatus.PASSED, // status
+                startedAtMs, // startedAtEpochMs
+                finishedAtMs, // finishedAtEpochMs
+                List.of(new RunRecord.VerifyResult("V3", false)), // verifyResults
+                null, // null evidence manifest for testing
+                List.of(e0, e1)); // entries
     }
 
     // ---------------------------------------------------------------------
@@ -62,21 +72,13 @@ class ContractSchemaTest {
      * Accessor names must exist and the output must satisfy the schema.
      */
     private static String toJson(RunRecord r) {
+
         String entries = r.entries().stream()
-                .map(e -> """
-                        {"seq":%d,"atEpochMs":%d,"type":"%s","payload":"%s","prevHash":"%s","hash":"%s"}"""
-                        .formatted(
-                                e.seq(),
-                                e.atEpochMs(),
-                                e.type(),
-                                e.payload(),
-                                e.prevHash(),
-                                e.hash()))
+                .map(ContractSchemaTest::entryJson)
                 .collect(joining(","));
 
         String verify = r.verify().stream()
-                .map(v -> "{\"id\":\"%s\",\"passed\":%s}"
-                        .formatted(v.id(), v.passed()))
+                .map(ContractSchemaTest::verifyJson)
                 .collect(joining(","));
 
         String approval = (r.approvalId() == null)
@@ -98,16 +100,38 @@ class ContractSchemaTest {
                  "evidenceManifestSha256":null,
                  "entries":[%s]}"""
                 .formatted(
-                        r.runId(),
-                        r.scenarioId(),
-                        r.environment().wire(),
-                        r.catalogSha256(),
-                        approval,
-                        r.status(),
-                        r.startedAtEpochMs(),
-                        r.endedAtEpochMs(),
-                        verify,
-                        entries);
+                        r.runId(), // runId
+                        r.scenarioId(), // scenarioId
+                        r.environment().wire(), // environment
+                        r.catalogSha256(), // catalogSha256
+                        approval, // approvalId
+                        r.status(), // status
+                        r.startedAtEpochMs(), // startedAtEpochMs
+                        r.endedAtEpochMs(), // endedAtEpochMs
+                        verify, // verify
+                        entries); // entries
+    }
+
+    private static String entryJson(RunEntry e) {
+
+        return """
+                {"seq":%d,"atEpochMs":%d,"type":"%s","payload":"%s","prevHash":"%s","hash":"%s"}"""
+                .formatted(
+                        e.seq(), // seq
+                        e.atEpochMs(), // atEpochMs
+                        e.type(), // type
+                        e.payload(), // payload
+                        e.prevHash(), // prevHash
+                        e.hash()); // hash
+    }
+
+    private static String verifyJson(RunRecord.VerifyResult v) {
+
+        return """
+                {"id":"%s","passed":%s}"""
+                .formatted(
+                        v.id(), // id
+                        v.passed()); // passed
     }
 
     // ---------------------------------------------------------------------
@@ -116,14 +140,17 @@ class ContractSchemaTest {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> obj(Object o) {
+
         return (Map<String, Object>) o;
     }
 
     private static Set<String> props(Map<String, Object> node) {
+
         return new TreeSet<>(obj(node.get("properties")).keySet());
     }
 
     private static Set<String> components(Class<?> contractRecord) {
+
         return Arrays.stream(contractRecord.getRecordComponents())
                 .map(RecordComponent::getName)
                 .collect(toCollection(TreeSet::new));
@@ -136,12 +163,15 @@ class ContractSchemaTest {
 
     @Test
     void shippedCatalogIsValid() throws Exception {
+
         String json = Files.readString(Path.of("../contracts/scenario-catalog.json"));
+
         assertEquals(List.of(), ContractSchema.SCENARIO_CATALOG.validate(json));
     }
 
     @Test
     void awsScenarioWithoutApprovalIsInvalid() {
+
         String json = """
                 {"schemaVersion":1,
                  "scenarios":[{
@@ -152,11 +182,13 @@ class ContractSchemaTest {
                    "maxDurationSeconds":60,
                    "expect":{"pass":[],"fail":[]}
                  }]}""";
+
         assertFalse(ContractSchema.SCENARIO_CATALOG.validate(json).isEmpty());
     }
 
     @Test
     void unknownFieldIsInvalid() {
+
         String json = """
                 {"schemaVersion":1,
                  "extra":true,
@@ -168,6 +200,7 @@ class ContractSchemaTest {
                    "maxDurationSeconds":60,
                    "expect":{"pass":[],"fail":[]}
                  }]}""";
+
         assertFalse(ContractSchema.SCENARIO_CATALOG.validate(json).isEmpty());
     }
 
@@ -177,40 +210,61 @@ class ContractSchemaTest {
 
     @Test
     void runRecordBuiltFromJavaIsValid() {
+
         assertEquals(List.of(), ContractSchema.RUN_RECORD.validate(toJson(runRecord())));
     }
 
     @Test
     void runRecordWithMalformedHashIsInvalid() {
+
         RunRecord r = runRecord();
-        String broken = toJson(r).replace(r.entries().get(1).hash(), "xyz");
+
+        String json = toJson(r);
+        String validHash = r.entries().get(1).hash(); // second entry (index 1)
+        String broken = json.replace(validHash, "xyz");
+
         assertFalse(ContractSchema.RUN_RECORD.validate(broken).isEmpty());
     }
 
     @Test
     void javaRecordsMatchRunRecordSchema() throws Exception {
-        Map<String, Object> schema = obj(
-                MAPPER.readValue(
-                        Files.readString(Path.of("../contracts/run-record.schema.json")),
-                        Map.class));
 
+        // load schema contract
+        Path schemaPath = Path.of("../contracts/run-record.schema.json");
+        String schemaJson = Files.readString(schemaPath);
+        Map<String, Object> schema = obj(MAPPER.readValue(schemaJson, Map.class));
+
+        // top level RunRecord fields
         Set<String> top = props(schema);
         top.remove("schemaVersion"); // constant, not a record component
+
         assertEquals(top, components(RunRecord.class));
 
-        Map<String, Object> entrySchema =
-                obj(obj(schema.get("$defs")).get("entry"));
+        // entry fields under $defs.entry
+        Map<String, Object> defs = obj(schema.get("$defs"));
+        Map<String, Object> entrySchema = obj(defs.get("entry"));
+
         assertEquals(props(entrySchema), components(RunEntry.class));
 
-        Map<String, Object> verifyItem = obj(
-                obj(obj(schema.get("properties")).get("verify")).get("items"));
+        // verify item fields under properties.verify.items
+        Map<String, Object> properties = obj(schema.get("properties"));
+        Map<String, Object> verify = obj(properties.get("verify"));
+        Map<String, Object> verifyItem = obj(verify.get("items"));
+
         assertEquals(props(verifyItem), components(RunRecord.VerifyResult.class));
     }
 
     // Pins formatAssertionsEnabled(true): 2020-12 treats `format` as annotation-only,
     @Test
     void runRecordWithNonUuidRunIdIsInvalid() {
+
+        // build a valid record and corrupt its runId
         RunRecord r = runRecord();
-        assertFalse(ContractSchema.RUN_RECORD.validate(toJson(r).replace(r.runId(), "not-a-uuid")).isEmpty());
+        String broken = toJson(r).replace(r.runId(), "not-a-uuid");
+
+        // validate against the contract schema
+        var errors = ContractSchema.RUN_RECORD.validate(broken);
+
+        assertFalse(errors.isEmpty());
     }
 }
