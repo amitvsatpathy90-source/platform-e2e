@@ -8,9 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -38,7 +36,7 @@ public final class FileRunStore implements RunStore, AutoCloseable {
     }
 
     /**
-     * Locks, repairs and validates the store.
+     * Locks, repairs and validates the store, then orphans unfinished runs.
      */
     public static FileRunStore open(Path root, Clock clock) {
         FileRunStore store = null;
@@ -77,6 +75,7 @@ public final class FileRunStore implements RunStore, AutoCloseable {
     public synchronized void append(String runId, String type, String payload) {
 
         requireValidPayload(type, payload); // log entries are permanent
+
         log.append(runId, clock.millis(), type, payload);
     }
 
@@ -86,8 +85,11 @@ public final class FileRunStore implements RunStore, AutoCloseable {
      * @throws IllegalArgumentException if a verify result is malformed
      */
     private static void requireValidPayload(String type, String payload) {
+
         if (!RunProjection.TYPE_VERIFY_RESULT.equals(type)) return;
+
         if (payload == null || !VERIFY_PAYLOAD.matcher(payload).matches()) {
+
             throw new IllegalArgumentException("verify.result payload must be V<1-9>:<true|false>");
         }
     }
@@ -99,63 +101,73 @@ public final class FileRunStore implements RunStore, AutoCloseable {
 
     @Override
     public synchronized void markOrphaned(String runId, String reason) {
+
         RunRecord r = load(runId);
+
         if (r.status().isTerminal()) return;
 
         append(runId, "run.orphaned", reason);
+
         blocked.put(runId, r.environment());
     }
 
     @Override
     public synchronized void clearOrphan(String runId, String note) {
-        if (note == null || note.isBlank())
-            throw new IllegalArgumentException("clearing an orphan needs a teardown note");
 
-        if (!blocked.containsKey(runId)) throw new IllegalStateException("not an uncleared orphan: " + runId);
+        if (note == null || note.isBlank()) {
+
+            throw new IllegalArgumentException("clearing an orphan needs a teardown note");
+        }
+
+        if (!blocked.containsKey(runId)) {
+
+            throw new IllegalStateException("not an uncleared orphan: " + runId);
+        }
 
         append(runId, "orphan.cleared", note);
+
         blocked.remove(runId);
     }
 
     @Override
-    public synchronized List<String> reconcile() {
-        List<String> orphaned = new ArrayList<>();
-        for (String runId : log.runIds()) {
-            RunRecord runRecord = load(runId);
-            if (runRecord.status().isTerminal()) continue;
-
-            String lastType = runRecord.entries().getLast().type();
-            markOrphaned(runId, "recovered at startup; last entry " + lastType);
-
-            orphaned.add(runId);
-        }
-        return orphaned;
-    }
-
-    @Override
     public synchronized boolean isBlocked(Environment environment) {
+
         return blocked.containsValue(environment);
     }
 
     @Override
     public synchronized void close() {
+
         lock.close();
     }
 
     private void recover() throws IOException {
+
         approvals.recover();
+
         for (String runId : log.runIds()) {
+
             if (!log.recover(runId)) continue;
 
             RunRecord runRecord = load(runId);
-            if (RunProjection.isUnclearedOrphan(runRecord)) blocked.put(runId, runRecord.environment());
+
+            if (!runRecord.status().isTerminal()) {
+
+                // lock is held, so no live writer owns this run
+                markOrphaned(runId, "recovered at startup; last entry " + runRecord.entries().getLast().type());
+
+            } else if (RunProjection.isUnclearedOrphan(runRecord)) {
+
+                blocked.put(runId, runRecord.environment());
+            }
         }
     }
 
-    /** Releases the lock if a store was partially constructed; ignores failures. */
+    /**
+     * Releases the lock if a store was partially constructed; ignores failures.
+     */
     private static void closeQuietly(FileRunStore store) {
-        if (store != null) {
-            store.close();
-        }
+
+        if (store != null) store.close();
     }
 }

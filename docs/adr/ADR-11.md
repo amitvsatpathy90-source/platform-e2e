@@ -8,7 +8,7 @@ A crash or an executor failure leaves unknown live resources. The 20 Dec teardow
 
 ## Decision
 
-- Startup `reconcile()` appends `run.orphaned` to every non-terminal run. ORPHANED is sticky.
+- `FileRunStore.open()` appends `run.orphaned` to every non-terminal run. ORPHANED is sticky.
 - An executor that throws during start also orphans the run, because side effects are unknown.
 - An uncleared orphan blocks all starts on that environment. `clearOrphan(runId, note)` requires a note
   stating how teardown was verified and appends `orphan.cleared`.
@@ -26,3 +26,4 @@ A crash or an executor failure leaves unknown live resources. The 20 Dec teardow
 ## Wrong when
 
 - The runner can verify teardown itself; then clearing becomes an automated, recorded step.
+

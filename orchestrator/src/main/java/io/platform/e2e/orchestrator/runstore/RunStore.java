@@ -3,7 +3,6 @@ package io.platform.e2e.orchestrator.runstore;
 import io.platform.e2e.orchestrator.catalog.Environment;
 import io.platform.e2e.orchestrator.runrecord.RunRecord;
 
-import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -13,8 +12,17 @@ public interface RunStore {
 
     /**
      * Canonical lowercase UUID; also guards file names against path traversal.
+     *
+     * <pre>
+     * 550e8400-e29b-41d4-a716-446655440000
+     * 8 hex    : time_low
+     * 4 hex    : time_mid
+     * 4 hex    : version (1st char) + time_hi
+     * 4 hex    : variant (leading bits) + clock_seq
+     * 12 hex   : node
+     * </pre>
      */
-    Pattern UUID_PATTERN = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+    Pattern UUID_PATTERN = Pattern.compile("^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$");
 
     /**
      * Consumes the approval (if any), then durably writes the first entry.
@@ -42,11 +50,6 @@ public interface RunStore {
      * Operator action: records verified teardown and unblocks the environment.
      */
     void clearOrphan(String runId, String note);
-
-    /**
-     * Startup recovery: marks every non-terminal run ORPHANED. @return their ids
-     */
-    List<String> reconcile();
 
     /**
      * @return true while an uncleared orphaned run exists on this environment
