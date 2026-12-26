@@ -10,7 +10,9 @@ public final class CatalogLoadException extends RuntimeException {
     private final List<String> problems;
 
     public CatalogLoadException(String message, List<String> problems) {
+
         super(message + ": " + problems);
+
         this.problems = List.copyOf(problems);
     }
 

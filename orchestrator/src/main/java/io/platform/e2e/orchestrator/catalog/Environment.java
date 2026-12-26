@@ -19,9 +19,12 @@ public enum Environment {
      * @return the environment for a lowercase wire id; throws on unknown ids
      */
     public static Environment fromWire(String id) {
+
         for (Environment e : values()) {
+
             if (e.wire().equals(id)) return e;
         }
+
         throw new IllegalArgumentException("unknown environment: " + id);
     }
 }

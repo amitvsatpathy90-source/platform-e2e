@@ -25,8 +25,11 @@ public final class ContractSchema {
     private final Schema schema;
 
     private ContractSchema(String resource) {
+
         try (InputStream in = ContractSchema.class.getResourceAsStream(resource)) {
+
             if (in == null) {
+
                 throw new IllegalStateException("missing contract resource: " + resource);
             }
 
@@ -36,7 +39,9 @@ public final class ContractSchema {
                     SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
 
             this.schema = registry.getSchema(text, InputFormat.JSON);
+
         } catch (IOException e) {
+
             throw new IllegalStateException("cannot read contract: " + resource, e);
         }
     }
@@ -51,15 +56,20 @@ public final class ContractSchema {
      * @return problem messages; empty when valid
      */
     public List<String> validate(String json) {
+
         try {
             return schema.validate(json, InputFormat.JSON, executionContext -> {
+
                         // format keyword is annotation-only since 2019-09 unless enabled
                         executionContext.executionConfig(c -> c.formatAssertionsEnabled(true));
+
                     })
                     .stream()
                     .map(Error::getMessage)
                     .toList();
+
         } catch (RuntimeException e) {
+
             return List.of("unprocessable document: " + e.getClass().getSimpleName());
         }
     }

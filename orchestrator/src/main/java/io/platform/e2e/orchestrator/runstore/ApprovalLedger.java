@@ -28,11 +28,15 @@ final class ApprovalLedger {
      * Repairs the ledger and loads used IDs.
      */
     void recover() throws IOException {
+
         files.repairTornTail(file);
+
         if (!Files.exists(file)) return;
 
         for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+
             String approvalId = firstColumn(line);
+
             consumed.add(approvalId);
         }
     }
@@ -45,11 +49,11 @@ final class ApprovalLedger {
         requireValidApprovalId(approvalId);
 
         if (consumed.contains(approvalId)) {
+
             throw new ApprovalAlreadyUsedException(approvalId);
         }
 
-        String line = String.join(COLUMN_SEPARATOR,
-                approvalId, runId, Long.toString(atEpochMs)) + "\n";
+        String line = String.join(COLUMN_SEPARATOR, approvalId, runId, Long.toString(atEpochMs)) + "\n";
 
         files.append(file, line);
 
@@ -64,7 +68,9 @@ final class ApprovalLedger {
     }
 
     private static void requireValidApprovalId(String approvalId) {
+
         if (!RunStore.UUID_PATTERN.matcher(approvalId).matches()) {
+
             throw new IllegalArgumentException("bad approval id");
         }
     }

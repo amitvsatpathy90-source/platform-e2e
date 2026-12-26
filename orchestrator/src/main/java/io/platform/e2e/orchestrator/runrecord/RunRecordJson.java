@@ -19,7 +19,9 @@ public final class RunRecordJson {
      * @return schema-conformant JSON; Jackson handles string escaping
      */
     public static String toJson(RunRecord r) {
+
         Map<String, Object> m = new LinkedHashMap<>();
+
         m.put("schemaVersion", 1);
         m.put("runId", r.runId());
         m.put("scenarioId", r.scenarioId());
@@ -32,15 +34,18 @@ public final class RunRecordJson {
         m.put("endedAtEpochMs", r.endedAtEpochMs());
 
         m.put("verify", r.verify().stream().map(v -> {
+
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("id", v.id());
             x.put("passed", v.passed());
             return x;
+
         }).toList());
 
         m.put("evidenceManifestSha256", r.evidenceManifestSha256());
 
         m.put("entries", r.entries().stream().map(e -> {
+
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("seq", e.seq());
             x.put("atEpochMs", e.atEpochMs());
@@ -49,6 +54,7 @@ public final class RunRecordJson {
             x.put("prevHash", e.prevHash());
             x.put("hash", e.hash());
             return x;
+
         }).toList());
 
         return MAPPER.writeValueAsString(m);

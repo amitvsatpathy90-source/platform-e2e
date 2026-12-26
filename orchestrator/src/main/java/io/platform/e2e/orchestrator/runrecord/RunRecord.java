@@ -28,10 +28,13 @@ public record RunRecord(
     }
 
     public RunRecord {
+
         verify = List.copyOf(verify);
+
         entries = List.copyOf(entries);
 
         if (!RunEntry.verify(entries)) {
+
             throw new IllegalArgumentException("entry chain invalid: " + runId);
         }
     }

@@ -36,7 +36,9 @@ public record RunEntry(
      * Appends after {@code prev} (null for the first entry).
      */
     public static RunEntry append(RunEntry prev, long atEpochMs, String type, String payload) {
+
         long seq = (prev == null) ? 0 : prev.seq() + 1;
+
         String prevHash = (prev == null) ? GENESIS : prev.hash();
 
         return new RunEntry(
@@ -56,6 +58,7 @@ public record RunEntry(
      * @return true if seq, links and hashes are all consistent
      */
     public static boolean verify(List<RunEntry> entries) {
+
         String expectedPrev = GENESIS;
 
         for (int i = 0; i < entries.size(); i++) {
@@ -100,8 +103,11 @@ public record RunEntry(
         try {
             byte[] d = MessageDigest.getInstance("SHA-256")
                     .digest(in.getBytes(StandardCharsets.UTF_8));
+
             return HexFormat.of().formatHex(d);
+
         } catch (NoSuchAlgorithmException e) {
+
             throw new IllegalArgumentException(e);
         }
     }

@@ -17,9 +17,11 @@ final class StoreLock implements AutoCloseable {
     private static final String LOCK_FILE_NAME = "store.lock";
 
     private final FileChannel channel;
+
     private final FileLock lock;
 
     private StoreLock(FileChannel channel, FileLock lock) {
+
         this.channel = channel;
         this.lock = lock;
     }
@@ -31,15 +33,21 @@ final class StoreLock implements AutoCloseable {
 
         Path lockFile = root.resolve(LOCK_FILE_NAME);
 
-        FileChannel channel = FileChannel.open(lockFile,
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        FileChannel channel = FileChannel.open(
+                lockFile,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE
+        );
 
         FileLock lock = tryLockInThisJvm(channel);
        
         if (lock == null) {
+
             closeQuietly(channel);
+
             throw new RunStoreException("store is locked by another instance: " + root);
         }
+
         return new StoreLock(channel, lock);
     }
 
@@ -47,18 +55,24 @@ final class StoreLock implements AutoCloseable {
      * Attempts a non-blocking lock, returning {@code null} if one is already held
      */
     private static FileLock tryLockInThisJvm(FileChannel channel) throws IOException {
+
         try {
             return channel.tryLock();
+
         } catch (OverlappingFileLockException e) {
+
             return null; // held by this JVM
         }
     }
 
     @Override
     public void close() {
+
         try {
             lock.release();
+
             channel.close();
+
         } catch (IOException e) {
             // process exit releases the lock anyway
         }

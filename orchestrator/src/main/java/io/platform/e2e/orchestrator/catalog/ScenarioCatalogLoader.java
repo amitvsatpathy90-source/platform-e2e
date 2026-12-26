@@ -36,23 +36,29 @@ public final class ScenarioCatalogLoader {
      * @throws CatalogLoadException on any read, schema or invariant failure
      */
     public static StaticScenarioCatalog load(Path file) {
+
         try {
             if (Files.size(file) > MAX_BYTES) {
+
                 throw new CatalogLoadException("catalog too large", List.of(file.toString()));
             }
+
             return parse(Files.readAllBytes(file));
+
         } catch (IOException e) {
-            throw new CatalogLoadException(
-                    "catalog unreadable",
-                    List.of(String.valueOf(e.getMessage())));
+
+            throw new CatalogLoadException("catalog unreadable", List.of(String.valueOf(e.getMessage())));
         }
     }
 
     static StaticScenarioCatalog parse(byte[] raw) {
+
         String json = decodeStrict(raw);
 
         List<String> problems = ContractSchema.SCENARIO_CATALOG.validate(json);
+
         if (!problems.isEmpty()) {
+
             throw new CatalogLoadException("catalog violates schema", problems);
         }
 
@@ -67,10 +73,9 @@ public final class ScenarioCatalogLoader {
             return new StaticScenarioCatalog(scenarios, sha256(raw));
 
         } catch (IllegalArgumentException e) {
+
             // Scenario invariants, duplicate ids, unknown environment.
-            throw new CatalogLoadException(
-                    "catalog invariant violated",
-                    List.of(e.getMessage()));
+            throw new CatalogLoadException("catalog invariant violated", List.of(e.getMessage()));
         }
     }
 
@@ -79,10 +84,13 @@ public final class ScenarioCatalogLoader {
     // ---------------------------------------------------------------------
 
     private static Scenario toScenario(Map<String, Object> m) {
+
         Map<String, Object> expect = obj(m.get("expect"));
 
         Set<Environment> environments = new HashSet<>();
+
         for (Object e : list(m.get("environments"))) {
+
             environments.add(Environment.fromWire((String) e));
         }
 
@@ -101,24 +109,28 @@ public final class ScenarioCatalogLoader {
     // ---------------------------------------------------------------------
 
     private static String decodeStrict(byte[] raw) {
+
         try {
             return StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(raw))
                     .toString();
+
         } catch (CharacterCodingException e) {
-            throw new CatalogLoadException(
-                    "catalog is not valid UTF-8",
-                    List.of(e.getMessage()));
+
+            throw new CatalogLoadException("catalog is not valid UTF-8", List.of(e.getMessage()));
         }
     }
 
     private static String sha256(byte[] raw) {
+
         try {
             return java.util.HexFormat.of()
                     .formatHex(MessageDigest.getInstance("SHA-256").digest(raw));
+
         } catch (NoSuchAlgorithmException e) {
+
             throw new IllegalStateException(e);
         }
     }
@@ -138,8 +150,11 @@ public final class ScenarioCatalogLoader {
     }
 
     private static Set<String> strings(Object o) {
+
         Set<String> out = new HashSet<>();
+
         for (Object s : list(o)) {
+
             out.add((String) s);
         }
         return out;

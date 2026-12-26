@@ -22,9 +22,11 @@ final class DurableFiles {
      * Creates a new file and syncs its directory.
      */
     void create(Path path, String text) {
+
         write(path, text, EnumSet.of(
                 StandardOpenOption.CREATE_NEW,
                 StandardOpenOption.WRITE));
+
         syncDirectory(path.getParent());
     }
 
@@ -32,6 +34,7 @@ final class DurableFiles {
      * Appends to a file, creating it if missing.
      */
     void append(Path path, String text) {
+
         write(path, text, EnumSet.of(
                 StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE,
@@ -42,6 +45,7 @@ final class DurableFiles {
      * Throws if an earlier write failed.
      */
     void checkWritable() {
+
         if (hasFailed) throw new RunStoreException("store failed an earlier write; restart to recover");
     }
 
@@ -49,13 +53,17 @@ final class DurableFiles {
      * Truncates an unterminated last line.
      */
     void repairTornTail(Path file) throws IOException {
+
         if (!Files.exists(file)) return;
 
         byte[] bytes = Files.readAllBytes(file);
+
         if (isTerminated(bytes)) return;
 
         int cutOffset = startOfLastLine(bytes);
+
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
+
             ch.truncate(cutOffset);
             ch.force(true);
         }
@@ -65,6 +73,7 @@ final class DurableFiles {
      * True if the bytes are empty or end with a newline.
      */
     private static boolean isTerminated(byte[] bytes) {
+
         return bytes.length == 0 || bytes[bytes.length - 1] == LINE_FEED;
     }
 
@@ -72,9 +81,11 @@ final class DurableFiles {
      * Offset just past the last newline, or 0 if the buffer contains no newline.
      */
     private static int startOfLastLine(byte[] bytes) {
+
         int cut = bytes.length;
 
         while (cut > 0 && bytes[cut - 1] != LINE_FEED) cut--;
+
         return cut;
     }
 
@@ -85,19 +96,25 @@ final class DurableFiles {
         try (FileChannel ch = FileChannel.open(path, options)) {
 
             ByteBuffer buf = ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8));
+
             while (buf.hasRemaining()) ch.write(buf);
 
             ch.force(true); // durable before returning
 
         } catch (IOException e) {
+
             hasFailed = true; // fail-stop until restart
+
             throw new RunStoreException("durable write failed: " + path.getFileName(), e);
         }
     }
 
     private static void syncDirectory(Path dir) {
+
         try (FileChannel ch = FileChannel.open(dir, StandardOpenOption.READ)) {
+
             ch.force(true);
+
         } catch (IOException | UnsupportedOperationException e) {
             // best effort; unsupported on some OSes
         }

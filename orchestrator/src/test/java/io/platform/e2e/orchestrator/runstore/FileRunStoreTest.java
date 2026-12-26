@@ -90,7 +90,7 @@ class FileRunStoreTest {
 
         NewRun replay = run(approval, AWS);
         assertThrows(ApprovalAlreadyUsedException.class, () -> store.begin(replay));
-        assertEquals(RunStatus.RUNNING, store.load(first.runId()).status());
+        assertEquals(RunStatus.ORPHANED, store.load(first.runId()).status());
     }
 
     @Test
@@ -106,12 +106,15 @@ class FileRunStoreTest {
 
     @Test
     void appendExtendsAValidChainAndFoldsVerifyResults() {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
         store.append(r.runId(), "compose.stop.begin", "rpe-detection");
         store.append(r.runId(), "verify.result", "V3:false");
 
         RunRecord rec = store.load(r.runId());
+
         assertEquals(3, rec.entries().size());
         assertTrue(RunEntry.verify(rec.entries()));
         assertEquals(List.of(new RunRecord.VerifyResult("V3", false)), rec.verify());
@@ -119,72 +122,103 @@ class FileRunStoreTest {
 
     @Test
     void persistedRecordConformsToRunRecordSchema() {
+
         NewRun r = run(uuid(), AWS);
+
         store.begin(r);
         store.append(r.runId(), "verify.result", "V3:false");
         store.append(r.runId(), "run.terminal", "PASSED");
 
         RunRecord rec = store.load(r.runId());
+
         assertEquals(RunStatus.PASSED, rec.status());
         assertEquals(List.of(), ContractSchema.RUN_RECORD.validate(RunRecordJson.toJson(rec)));
     }
 
     @Test
     void payloadWithQuotesAndNewlinesRoundTrips() {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
+
         String nasty = "line1\nline2 \"quoted\" \\ tab\t";
+
         store.append(r.runId(), "note.added", nasty);
 
         reopen();
 
-        assertEquals(nasty, store.load(r.runId()).entries().getLast().payload());
+        assertEquals(nasty, store.load(r.runId()).entries().get(1).payload());
     }
 
     // reconcile and orphan handling ----------------------------------------
 
     @Test
-    void reconcileOrphansUnfinishedRunAndBlocksItsEnvironment() {
+    void reopenOrphansUnfinishedRunWithoutExplicitReconcile() {
+
         NewRun r = run(null, AWS);
+
+        store.begin(r);
+
+        reopen();
+
+        assertEquals(RunStatus.ORPHANED, store.load(r.runId()).status());
+        assertTrue(store.isBlocked(AWS));
+    }
+
+    @Test
+    void orphanedRunStaysBlockedAcrossRestartsUntilCleared() {
+
+        NewRun r = run(null, AWS);
+
         store.begin(r);
         store.append(r.runId(), "aws.apply.begin", "vpc");
 
         reopen();
 
-        assertEquals(List.of(r.runId()), store.reconcile());
         RunRecord rec = store.load(r.runId());
+
         assertEquals(RunStatus.ORPHANED, rec.status());
         assertTrue(rec.entries().getLast().payload().contains("aws.apply.begin"));
         assertTrue(store.isBlocked(AWS));
         assertFalse(store.isBlocked(COMPOSE));
-        assertEquals(List.of(), store.reconcile()); // idempotent
+
+        int entries = rec.entries().size();
 
         reopen();
+
         assertTrue(store.isBlocked(AWS)); // block survives another restart
+        assertEquals(entries, store.load(r.runId()).entries().size()); // no second orphan entry
 
         store.clearOrphan(r.runId(), "teardown verified: cluster inactive");
+
         assertFalse(store.isBlocked(AWS));
 
         reopen();
+
         assertFalse(store.isBlocked(AWS));
     }
 
     @Test
     void terminalRunIsNotOrphaned() {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
         store.append(r.runId(), "run.terminal", "PASSED");
 
         reopen();
 
-        assertEquals(List.of(), store.reconcile());
         assertEquals(RunStatus.PASSED, store.load(r.runId()).status());
     }
 
     @Test
     void clearOrphanChecksPreconditions() {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
+
         String runId = r.runId();
 
         assertThrows(IllegalStateException.class, () -> store.clearOrphan(runId, "note"));
@@ -195,23 +229,29 @@ class FileRunStoreTest {
 
     @Test
     void tornTrailingLineIsDiscardedOnOpen() throws Exception {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
         store.close();
+
         Files.writeString(runFile(r), "{\"seq\":1,\"atEp", StandardOpenOption.APPEND);
 
         store = FileRunStore.open(root, clock);
 
-        assertEquals(1, store.load(r.runId()).entries().size());
-        store.append(r.runId(), "compose.stop.begin", "x");
+        // torn line dropped; recovery appended to a valid chain
         assertEquals(2, store.load(r.runId()).entries().size());
+        assertEquals("run.orphaned", store.load(r.runId()).entries().getLast().type());
     }
 
     @Test
     void tamperedEntryFailsStartup() throws Exception {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
         store.close();
+
         Files.writeString(runFile(r), Files.readString(runFile(r)).replace(SHA, "b".repeat(64)));
 
         assertThrows(RunStoreCorruptException.class, this::openAndClose);
@@ -219,12 +259,15 @@ class FileRunStoreTest {
 
     @Test
     void secondInstanceOnSameDirectoryIsRefused() {
+
         assertThrows(RunStoreException.class, this::openAndClose);
     }
 
     @Test
     void runIdCannotEscapeTheStoreDirectory() {
+
         assertThrows(IllegalArgumentException.class, () -> store.load("../../etc/passwd"));
+
         assertThrows(IllegalArgumentException.class, () -> store.append("../evil", "note.added", "x"));
     }
 
@@ -233,15 +276,20 @@ class FileRunStoreTest {
      */
     @Test
     void malformedVerifyResultIsRejectedBeforeItIsPersisted() {
+
         NewRun r = run(null, COMPOSE);
+
         store.begin(r);
+
         String runId = r.runId();
 
         for (String bad : new String[]{"V3", "V3:yes", "V0:true", "V3:false ", "", null}) {
+
             assertThrows(IllegalArgumentException.class, () -> store.append(runId, "verify.result", bad), bad);
         }
 
         reopen();
-        assertEquals(1, store.load(runId).entries().size()); // only run.started
+
+        assertTrue(store.load(runId).entries().stream().noneMatch(e -> "verify.result".equals(e.type())));
     }
 }

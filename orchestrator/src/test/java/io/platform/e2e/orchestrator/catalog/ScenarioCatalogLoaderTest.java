@@ -25,6 +25,7 @@ class ScenarioCatalogLoaderTest {
     }
 
     private static String scenario(String id, String envs, boolean approval) {
+
         return """
                 {"id":"%s",
                  "title":"t",
@@ -36,11 +37,12 @@ class ScenarioCatalogLoaderTest {
     }
 
     private static byte[] catalog(String... scenarios) {
-        return bytes(
-                "{\"schemaVersion\":1,\"scenarios\":["
-                        + String.join(",", scenarios)
-                        + "]}");
+
+        String items = String.join(",", scenarios);
+
+        return bytes("{\"schemaVersion\":1,\"scenarios\":[" + items + "]}");
     }
+
 
     // ---------------------------------------------------------------------
     // Tests
@@ -48,19 +50,24 @@ class ScenarioCatalogLoaderTest {
 
     @Test
     void loadsShippedCatalogAndHashesRawBytes() throws Exception {
+
         StaticScenarioCatalog c = ScenarioCatalogLoader.load(SHIPPED);
 
         assertTrue(c.find("detection-stopped").isPresent());
+
         assertTrue(c.find("not-a-scenario").isEmpty());
 
-        String expected = HexFormat.of().formatHex(
-                MessageDigest.getInstance("SHA-256")
-                        .digest(Files.readAllBytes(SHIPPED)));
+        byte[] content = Files.readAllBytes(SHIPPED);
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(content);
+
+        String expected = HexFormat.of().formatHex(digest);
+
         assertEquals(expected, c.sha256());
     }
 
     @Test
     void rejectsAwsScenarioWithoutApproval() {
+
         byte[] payload = catalog(scenario("aws-no-gate", "\"aws\"", false));
 
         assertThrows(CatalogLoadException.class, () -> ScenarioCatalogLoader.parse(payload));
@@ -68,6 +75,7 @@ class ScenarioCatalogLoaderTest {
 
     @Test
     void rejectsMalformedJson() {
+
         byte[] payload = bytes("{\"schemaVersion\":1,");
 
         assertThrows(CatalogLoadException.class, () -> ScenarioCatalogLoader.parse(payload));
@@ -75,6 +83,7 @@ class ScenarioCatalogLoaderTest {
 
     @Test
     void rejectsDuplicateScenarioIds() {
+
         byte[] dup = catalog(
                 scenario("same-id", "\"compose\"", false),
                 scenario("same-id", "\"k8s\"", false));
