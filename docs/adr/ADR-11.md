@@ -1,6 +1,8 @@
 # ADR-11: Orphaned runs block their environment until an operator clears them
 
-Status: Accepted (2026-12-21)
+Status: Accepted (2026-12-26)
+
+Acceptance history: This ADR was first marked Accepted on 2026-12-21. The decision was subsequently amended to make `FileRunStore.open()` own startup reconciliation. That amended behavior merged in [PR #7](https://github.com/amitvsatpathy90-source/platform-e2e/pull/7) at [commit `812688f65ca517378ac88e8fc028f9047751f6e0`](https://github.com/amitvsatpathy90-source/platform-e2e/commit/812688f65ca517378ac88e8fc028f9047751f6e0). The amended decision was reconfirmed after the merge and successful [PR validation run #13](https://github.com/amitvsatpathy90-source/platform-e2e/actions/runs/51949074178) and [post-merge main run #14](https://github.com/amitvsatpathy90-source/platform-e2e/actions/runs/51950534514) on 2026-12-26.
 
 ## Context
 
