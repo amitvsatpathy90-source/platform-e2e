@@ -28,7 +28,7 @@ Status: Accepted (2026-12-21)
   run records from untrusted input (console or API) are validated.
 - Default schema retrieval can use the network. Blocking it is not configured.
 - Duplicate JSON keys: validator and mapper parse the same string independently.
-- SLF4J has no provider, so library logging is dropped (see ADR-09).
+- Library logging goes through Logback (ADR-09).
 
 ## Wrong when
 
