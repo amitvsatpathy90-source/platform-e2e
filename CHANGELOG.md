@@ -1,7 +1,5 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
 ## [Unreleased]
 
 ### Added
@@ -22,3 +20,4 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Malformed verify results are rejected before they are persisted.
 - The orphan block is checked after the environment slot is reserved.
 - Unfinished runs are marked orphaned when the store opens.
+- An `Error` from the executor now orphans the run instead of freeing the environment.
