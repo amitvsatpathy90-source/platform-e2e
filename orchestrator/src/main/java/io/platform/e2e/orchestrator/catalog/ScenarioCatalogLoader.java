@@ -3,6 +3,7 @@ package io.platform.e2e.orchestrator.catalog;
 import io.platform.e2e.orchestrator.contract.ContractSchema;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -25,12 +26,17 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class ScenarioCatalogLoader {
 
-    /** The catalog is a small trusted file. */
+    /**
+     * The catalog is a small trusted file.
+     */
     private static final long MAX_BYTES = 1L << 20;
+
+    private static final String BUNDLED = "/contracts/scenario-catalog.json";
 
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
-    private ScenarioCatalogLoader() { }
+    private ScenarioCatalogLoader() {
+    }
 
     /**
      * @throws CatalogLoadException on any read, schema or invariant failure
@@ -44,6 +50,29 @@ public final class ScenarioCatalogLoader {
             }
 
             return parse(Files.readAllBytes(file));
+
+        } catch (IOException e) {
+
+            throw new CatalogLoadException("catalog unreadable", List.of(String.valueOf(e.getMessage())));
+        }
+    }
+
+    /**
+     * Loads the catalog packaged with the application.
+     *
+     * @throws CatalogLoadException if it is missing, oversized or invalid
+     */
+    public static StaticScenarioCatalog loadBundled() {
+
+        try (InputStream in = ScenarioCatalogLoader.class.getResourceAsStream(BUNDLED)) {
+
+            if (in == null) throw new CatalogLoadException("catalog missing", List.of(BUNDLED));
+
+            byte[] raw = in.readNBytes((int) MAX_BYTES + 1); // one extra byte detects oversize
+
+            if (raw.length > MAX_BYTES) throw new CatalogLoadException("catalog too large", List.of(BUNDLED));
+
+            return parse(raw);
 
         } catch (IOException e) {
 
