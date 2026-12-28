@@ -5,6 +5,7 @@ import static io.platform.e2e.orchestrator.catalog.Environment.COMPOSE;
 import static io.platform.e2e.orchestrator.catalog.Environment.K8S;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -150,8 +151,61 @@ class GuardedScenarioRunnerTest {
 
             @Override
             public void abort(String runId) {
+                // not exercised by these tests
             }
         };
+    }
+
+    /**
+     * Executor whose execute() throws an Error.
+     */
+    private static RunExecutor failingWith(Error error) {
+
+        return new RunExecutor() {
+
+            @Override
+            public void execute(ValidatedStart s, Runnable onTerminal) {
+
+                throw error;
+            }
+
+            @Override
+            public RunStatus status(String runId) {
+
+                return RunStatus.RUNNING;
+            }
+
+            @Override
+            public void abort(String runId) {
+                // not exercised by these tests
+            }
+        };
+    }
+
+    /**
+     * Real store whose markOrphaned always fails.
+     */
+    private RunStore orphanWriteFails() {
+
+        return (RunStore) Proxy.newProxyInstance(
+
+                RunStore.class.getClassLoader(),
+
+                new Class<?>[]{RunStore.class},
+
+                (proxy, method, args) -> {
+
+                    // Fail markOrphaned before delegating to simulate a store write error.
+                    if (method.getName().equals("markOrphaned")) throw new IllegalStateException("disk full");
+
+                    try {
+                        return method.invoke(store, args);
+
+                    } catch (InvocationTargetException e) {
+
+                        throw e.getCause();
+                    }
+                });
     }
 
     /**
@@ -175,6 +229,7 @@ class GuardedScenarioRunnerTest {
 
             @Override
             public void abort(String runId) {
+                // not exercised by these tests
             }
         };
     }
@@ -358,12 +413,59 @@ class GuardedScenarioRunnerTest {
         GuardedScenarioRunner r = new GuardedScenarioRunner(catalog, OK, store, brokenOnExecute(), clock);
 
         var first = localStart();
+
         assertThrows(IllegalStateException.class, () -> r.start(first));
 
         // A second start on the same env must be blocked because the first is orphaned.
         var second = localStart();
+
         ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> r.start(second));
+
         assertTrue(ex.getMessage().contains("orphaned"));
+    }
+
+    @Test
+    void executorErrorOrphansTheRunAndBlocksTheEnvironment() {
+
+        Error error = new AssertionError("error");
+
+        var failing = new GuardedScenarioRunner(catalog, OK, store, failingWith(error), clock);
+
+        var first = localStart();
+
+        // The original Error must propagate unchanged, not be swallowed or wrapped.
+        assertSame(error, assertThrows(AssertionError.class, () -> failing.start(first)));
+
+        assertTrue(store.isBlocked(COMPOSE));
+
+        var second = localStart();
+
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> failing.start(second));
+
+        // A new start must be rejected with a "blocked" message.
+        assertTrue(ex.getMessage().contains("blocked"), ex.getMessage());
+    }
+
+    @Test
+    void slotStaysHeldWhenOrphanCannotBeRecorded() {
+
+        Error error = new AssertionError("error");
+
+        var failing = new GuardedScenarioRunner(catalog, OK, orphanWriteFails(), failingWith(error), clock);
+
+        var first = localStart();
+
+        AssertionError thrown = assertThrows(AssertionError.class, () -> failing.start(first));
+
+        // Store failure is attached as suppressed so the original Error is not masked.
+        assertEquals("disk full", thrown.getSuppressed()[0].getMessage());
+
+        var second = localStart();
+
+        ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> failing.start(second));
+
+        // Because the orphan write failed, the slot remains held and rejects new runs as "busy".
+        assertTrue(ex.getMessage().contains("busy"), ex.getMessage());
     }
 
     @Test
@@ -375,12 +477,16 @@ class GuardedScenarioRunnerTest {
 
         // The orphaned run must still block COMPOSE after restart, and store status ORPHANED.
         var req = localStart();
+
         ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> restarted.start(req));
+
         assertTrue(ex.getMessage().contains("orphaned"));
+
         assertEquals(RunStatus.ORPHANED, restarted.status(h.runId()));
 
         // Once an operator clears the orphan, the environment is usable again.
         store.clearOrphan(h.runId(), "teardown verified: no tasks");
+
         assertNotNull(restarted.start(localStart()));
     }
 
@@ -388,14 +494,18 @@ class GuardedScenarioRunnerTest {
     void executorReportedOrphanBlocksEnvironmentWithoutRestart() {
 
         String runId = runner.start(localStart()).runId();
+
         executor.finish(runId, RunStatus.ORPHANED);
+
         assertEquals(RunStatus.ORPHANED, runner.status(runId));
 
         assertTrue(store.isBlocked(COMPOSE));
 
         // A new start must be rejected with a "blocked" message.
         var req = localStart();
+
         ScenarioRejectedException ex = assertThrows(ScenarioRejectedException.class, () -> runner.start(req));
+
         assertTrue(ex.getMessage().contains("blocked"), ex.getMessage());
     }
 
@@ -450,9 +560,13 @@ class GuardedScenarioRunnerTest {
     private RunStore hooked(AtomicReference<Runnable> afterCheck) {
 
         return (RunStore) Proxy.newProxyInstance(
+
                 RunStore.class.getClassLoader(),
+
                 new Class<?>[]{RunStore.class},
+
                 (proxy, method, args) -> {
+
                     try {
                         Object result = method.invoke(store, args);
 
@@ -464,6 +578,7 @@ class GuardedScenarioRunnerTest {
                         return result;
 
                     } catch (InvocationTargetException e) {
+
                         throw e.getCause(); // to preserve the original exception
                     }
                 });

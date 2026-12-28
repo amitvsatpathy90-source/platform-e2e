@@ -56,7 +56,6 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
         verifier.verify(env); // verify environment
 
         String runId = reserve(env);
-        boolean started = false;
 
         try {
 
@@ -64,21 +63,15 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
 
             record(runId, scenario, env, approvalId);
 
-            ValidatedStart validatedStart = new ValidatedStart(
-                    runId,
-                    scenario,
-                    env,
-                    approvalId,
-                    logFor(runId)
-            );
+        } catch (Exception | Error failure) {
 
-            launch(validatedStart);
-            started = true;
+            active.remove(env, runId); // nothing launched yet
 
-        } finally {
-
-            if (!started) active.remove(env, runId); // release the slot on any failure
+            throw failure;
         }
+
+        launch(runId, scenario, env, approvalId);
+
         return new RunHandle(runId);
     }
 
@@ -203,19 +196,30 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
     }
 
     /**
-     * Hands the run to the executor; a failed start orphans the run.
+     * Hands the run to the executor. Any exception or {@link Error} orphans the run.
+     * The slot is released only once the orphan is persisted.
      */
-    private void launch(ValidatedStart start) {
+    private void launch(String runId, Scenario scenario, Environment env, String approvalId) {
 
         try {
-            executor.execute(start, () -> onTerminal(start.runId(), start.environment()));
+            ValidatedStart start = new ValidatedStart(runId, scenario, env, approvalId, logFor(runId));
 
-        } catch (RuntimeException e) {
+            executor.execute(start, () -> onTerminal(runId, env));
+
+        } catch (Exception | Error failure) {
 
             // side effects unknown: block until an operator verifies teardown
-            store.markOrphaned(start.runId(), "executor failed during start: " + e.getClass().getSimpleName());
+            try {
+                store.markOrphaned(runId, "launch failed: " + failure.getClass().getSimpleName());
 
-            throw e;
+                active.remove(env, runId);
+
+            } catch (Exception | Error storeFailure) {
+
+                failure.addSuppressed(storeFailure); // keep the slot held
+            }
+
+            throw failure;
         }
     }
 
