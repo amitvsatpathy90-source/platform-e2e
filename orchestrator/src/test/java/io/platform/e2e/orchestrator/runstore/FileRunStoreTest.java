@@ -225,6 +225,77 @@ class FileRunStoreTest {
         assertThrows(IllegalArgumentException.class, () -> store.clearOrphan(runId, "  "));
     }
 
+    // closed runs -----------------------------------------------------------
+
+    @Test
+    void appendAfterTerminalIsRejected() {
+
+        String runId = finishedRun();
+
+        // a terminal run rejects ordinary entries
+        assertThrows(RunClosedException.class, () -> store.append(runId, "note.added", "late"));
+
+        // a terminal run rejects a duplicate terminal entry
+        assertThrows(RunClosedException.class, () -> store.append(runId, "run.terminal", "FAILED"));
+
+        // rejected appends leave the log unchanged
+        assertEquals(2, store.load(runId).entries().size());
+    }
+
+    @Test
+    void onlyOrphanClearedMayFollowOrphaned() {
+
+        NewRun r = run(null, COMPOSE);
+        store.begin(r);
+        String runId = r.runId();
+
+        // clearance cannot be recorded before the run is orphaned.
+        assertThrows(RunClosedException.class, () -> store.append(runId, "orphan.cleared", "too early"));
+
+        store.markOrphaned(runId, "test");
+
+        // an orphan accepts clearance only, not ordinary log entries.
+        assertThrows(RunClosedException.class, () -> store.append(runId, "compose.stop.begin", "svc"));
+
+        store.clearOrphan(runId, "teardown verified");
+
+        // verified clearance removes the environment block.
+        assertFalse(store.isBlocked(COMPOSE));
+    }
+
+    @Test
+    void appendAfterOrphanClearedIsRejected() {
+
+        NewRun r = run(null, COMPOSE);
+        store.begin(r);
+        String runId = r.runId();
+
+        store.markOrphaned(runId, "test");
+        store.clearOrphan(runId, "teardown verified");
+
+        // a cleared orphan rejects any later entry.`
+        assertThrows(RunClosedException.class, () -> store.append(runId, "note.added", "late"));
+    }
+
+    @Test
+    void closedStateSurvivesReopen() {
+
+        String runId = finishedRun();
+
+        reopen();
+
+        // reopening preserves the run's closed state
+        assertThrows(RunClosedException.class, () -> store.append(runId, "note.added", "late"));
+    }
+
+    private String finishedRun() {
+
+        NewRun r = run(null, COMPOSE);
+        store.begin(r);
+        store.append(r.runId(), "run.terminal", "PASSED");
+        return r.runId();
+    }
+
     // corruption, locking, and path guards ---------------------------------
 
     @Test

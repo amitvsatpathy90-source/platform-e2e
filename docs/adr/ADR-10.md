@@ -16,6 +16,7 @@ track of runs whose side effects (AWS resources) were still live.
 - At open: truncate an unterminated trailing line (never acknowledged); any other corruption stops startup.
 - After any write failure the store refuses writes until restart.
 - Run and approval ids must be canonical UUIDs (schema alignment, path-traversal control).
+- A run is closed after `run.terminal` or `orphan.cleared`; after `run.orphaned` only `orphan.cleared` is accepted.
 
 ## Alternatives
 
