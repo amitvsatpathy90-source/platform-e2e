@@ -33,6 +33,8 @@ public interface RunStore {
 
     /**
      * Durably appends one entry to the run's hash chain.
+     *
+     * @throws RunClosedException if the run is closed to this entry type
      */
     void append(String runId, String type, String payload);
 

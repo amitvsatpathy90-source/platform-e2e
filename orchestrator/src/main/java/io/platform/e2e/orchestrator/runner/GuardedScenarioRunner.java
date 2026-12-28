@@ -6,6 +6,7 @@ import io.platform.e2e.orchestrator.catalog.ScenarioCatalog;
 import io.platform.e2e.orchestrator.runrecord.RunStatus;
 import io.platform.e2e.orchestrator.runstore.ApprovalAlreadyUsedException;
 import io.platform.e2e.orchestrator.runstore.NewRun;
+import io.platform.e2e.orchestrator.runstore.RunClosedException;
 import io.platform.e2e.orchestrator.runstore.RunLog;
 import io.platform.e2e.orchestrator.runstore.RunStore;
 
@@ -15,12 +16,17 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * Single enforcement point for starting scenario runs.
  * Fail-closed: a rejected request never reaches the executor.
  * The run store is the source of truth for run state and approvals.
  */
 public final class GuardedScenarioRunner implements ScenarioRunner {
+
+    private static final Logger LOG = LoggerFactory.getLogger(GuardedScenarioRunner.class);
 
     private static final Set<String> RESERVED = Set.of("run.started", "run.terminal", "run.orphaned", "orphan.cleared");
 
@@ -230,12 +236,18 @@ public final class GuardedScenarioRunner implements ScenarioRunner {
 
         RunStatus s = executor.status(runId);
 
-        if (s != null && s.isTerminal() && s != RunStatus.ORPHANED) {
+        try {
+            if (s != null && s.isTerminal() && s != RunStatus.ORPHANED) {
 
-            store.append(runId, "run.terminal", s.name());
+                store.append(runId, "run.terminal", s.name());
 
-        } else {
-            store.markOrphaned(runId, "terminal callback with status " + s); // blocks the environment
+            } else {
+                store.markOrphaned(runId, "terminal callback with status " + s); // blocks the environment
+            }
+
+        } catch (RunClosedException ignored) {
+
+            LOG.warn("late terminal callback ignored: runId={} status={}", runId, s);
         }
 
         active.remove(env, runId); // a failed append above keeps the slot held

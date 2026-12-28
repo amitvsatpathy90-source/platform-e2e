@@ -157,6 +157,32 @@ class GuardedScenarioRunnerTest {
     }
 
     /**
+     * Executor that keeps the callback so a test can fire it repeatedly.
+     */
+    private static RunExecutor capturingCallback(AtomicReference<Runnable> sink) {
+
+        return new RunExecutor() {
+
+            @Override
+            public void execute(ValidatedStart s, Runnable onTerminal) {
+
+                sink.set(onTerminal);
+            }
+
+            @Override
+            public RunStatus status(String runId) {
+
+                return RunStatus.PASSED;
+            }
+
+            @Override
+            public void abort(String runId) {
+                // not exercised by these tests
+            }
+        };
+    }
+
+    /**
      * Executor whose execute() throws an Error.
      */
     private static RunExecutor failingWith(Error error) {
@@ -466,6 +492,45 @@ class GuardedScenarioRunnerTest {
 
         // Because the orphan write failed, the slot remains held and rejects new runs as "busy".
         assertTrue(ex.getMessage().contains("busy"), ex.getMessage());
+    }
+
+    @Test
+    void duplicateTerminalCallbackIsIgnored() {
+
+        AtomicReference<Runnable> callback = new AtomicReference<>();
+
+        var r = new GuardedScenarioRunner(catalog, OK, store, capturingCallback(callback), clock);
+
+        String runId = r.start(localStart()).runId();
+
+        callback.get().run();
+        callback.get().run();
+
+        // The second callback must not append another terminal entry.
+        assertEquals(2, store.load(runId).entries().size());
+
+        // The first callback's terminal status remains unchanged.
+        assertEquals(RunStatus.PASSED, r.status(runId));
+    }
+
+    @Test
+    void lateCallbackOnOrphanedRunIsIgnored() {
+
+        AtomicReference<Runnable> callback = new AtomicReference<>();
+
+        var r = new GuardedScenarioRunner(catalog, OK, store, capturingCallback(callback), clock);
+
+        String runId = r.start(localStart()).runId();
+
+        store.markOrphaned(runId, "operator");
+
+        callback.get().run();
+
+        // A late callback must not replace the orphaned status.
+        assertEquals(RunStatus.ORPHANED, r.status(runId));
+
+        // The orphan continues blocking the environment until cleared.
+        assertTrue(store.isBlocked(COMPOSE));
     }
 
     @Test

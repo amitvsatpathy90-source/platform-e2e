@@ -76,7 +76,32 @@ public final class FileRunStore implements RunStore, AutoCloseable {
 
         requireValidPayload(type, payload); // log entries are permanent
 
+        requireAppendable(runId, type); // keep closed runs immutable, allow only orphan clearance
+
         log.append(runId, clock.millis(), type, payload);
+    }
+
+    /**
+     * Terminal and cleared runs are closed; an orphaned run accepts only its clearance.
+     *
+     * @throws RunClosedException if the last entry does not allow this type
+     */
+    private void requireAppendable(String runId, String type) {
+
+        String last = log.tail(runId).type();
+
+        boolean clearing = RunProjection.TYPE_ORPHAN_CLEARED.equals(type);
+
+        boolean allowed = switch (last) {
+
+            case RunProjection.TYPE_RUN_TERMINAL, RunProjection.TYPE_ORPHAN_CLEARED -> false;
+
+            case RunProjection.TYPE_RUN_ORPHANED -> clearing;
+
+            default -> !clearing;
+        };
+
+        if (!allowed) throw new RunClosedException(runId, last, type);
     }
 
     /**

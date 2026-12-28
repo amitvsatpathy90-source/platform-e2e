@@ -14,14 +14,17 @@ import java.util.Map;
  */
 final class RunProjection {
 
+    // Run lifecycle events
     private static final String TYPE_RUN_STARTED = "run.started";
-    private static final String TYPE_RUN_TERMINAL = "run.terminal";
-    private static final String TYPE_RUN_ORPHANED = "run.orphaned";
+    static final String TYPE_RUN_TERMINAL = "run.terminal";
+    static final String TYPE_RUN_ORPHANED = "run.orphaned";
 
+    // Evidence and verification events
+    private static final String TYPE_EVIDENCE_MANIFEST = "evidence.manifest";
     static final String TYPE_VERIFY_RESULT = "verify.result";
 
-    private static final String TYPE_EVIDENCE_MANIFEST = "evidence.manifest";
-    private static final String TYPE_ORPHAN_CLEARED = "orphan.cleared";
+    // Orphan recovery
+    static final String TYPE_ORPHAN_CLEARED = "orphan.cleared";
 
     private RunStatus status = RunStatus.RUNNING;
     private Long endedAt;

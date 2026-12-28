@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- Closed runs reject further log entries; late terminal callbacks are ignored.
 - An executor-reported orphan now blocks the environment.
 - Malformed verify results are rejected before they are persisted.
 - The orphan block is checked after the environment slot is reserved.

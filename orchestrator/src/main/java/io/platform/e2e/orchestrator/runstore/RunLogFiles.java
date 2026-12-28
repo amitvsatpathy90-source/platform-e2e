@@ -19,7 +19,6 @@ import java.util.stream.Stream;
  */
 final class RunLogFiles {
 
-    private static final String DIR_NAME = "runs";
     private static final String SUFFIX = ".jsonl";
 
     private final Path dir;
@@ -137,7 +136,10 @@ final class RunLogFiles {
         }
     }
 
-    private RunEntry tail(String runId) {
+    /**
+     * @return the last entry, cached after the first read
+     */
+    RunEntry tail(String runId) {
 
         RunEntry cached = tails.get(runId);
 
