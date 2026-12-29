@@ -134,9 +134,8 @@ def build_evidence(run, pr):
 
 def fill_field(description, label, value):
     """Replace a field only if it holds 'TBD.' or a URL."""
-    # Supports both 'h2. Label' and '*Label:*' styles.
-    heading = rf"(?:h2\. {re.escape(label)}|\*{re.escape(label)}:\*)"
-    pattern = rf"(?m)^({heading}\s*)(?:TBD\.|https?://\S+)"  # \s* spans blank lines
+    heading = rf"(?:h[1-6]\. {re.escape(label)}|\*{re.escape(label)}:\*)"  # any heading level
+    pattern = rf"(?m)^({heading}\s*)TBD\."  # never overwrites filled values
 
     # Lambda keeps backslashes in the value literal.
     updated, count = re.subn(pattern, lambda m: m.group(1) + value, description, count=1)
