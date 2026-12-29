@@ -41,16 +41,29 @@ def jira_auth():
 
 # ---------- Formatting ----------
 
-def extract_bullets(text, heading):
-    """Return the bullet block under a heading, as Jira wiki markup."""
-    match = re.search(rf"{heading}[^\n]*\n((?:[ \t]*-[^\n]*\n?)+)", text)
-    if not match:
-        return NOT_AVAILABLE
+def to_wiki(text):
+    """Convert Markdown to Jira markup; None if empty or placeholder."""
+    text = re.sub(r"(?m)^[ \t]*[-*] ", "* ", text.strip())
+    if not text or re.fullmatch(r"\[[^\]]*\]", text):
+        return None
+    return re.sub(r"`([^`]+)`", r"{{\1}}", text)
 
-    bullets = [re.sub(r"^\s*-\s*", "* ", line) for line in match.group(1).splitlines()]
 
-    # Convert Markdown inline code to Jira monospace.
-    return re.sub(r"`([^`]+)`", r"{{\1}}", "\n".join(bullets))
+def strip_comments(body):
+    """Drop HTML comments left over from the PR template."""
+    return re.sub(r"<!--.*?-->", "", body, flags=re.S)
+
+
+def extract_section(body, title):
+    """Return the content of a '## title' section."""
+    match = re.search(rf"(?ms)^## {re.escape(title)}[ \t]*$(.*?)(?=^## |\Z)", strip_comments(body))
+    return to_wiki(match.group(1)) if match else None
+
+
+def extract_field(body, label):
+    """Return a '- label:' value, including indented sub-bullets."""
+    match = re.search(rf"(?m)^- {re.escape(label)}:[ \t]*(.*(?:\n[ \t]+\S.*)*)", strip_comments(body))
+    return to_wiki(match.group(1)) if match else None
 
 
 def file_links(paths, sha):
@@ -101,14 +114,15 @@ def build_evidence(run, pr):
     doc_files = [path for path in changed if path.startswith("docs/") or path == "CHANGELOG.md"]
 
     evidence = {
-        "Implementation": extract_bullets(body, "## Change"),
+        "Implementation": extract_section(body, "Change"),
+        "Command": extract_field(body, "Commands executed"),
         "Result": summarize_tests(),
         "Post-merge main verification": run_link(run),
         "Regression test": extract_bullets(body, "Regression coverage:"),
         "PR": f"[PR #{pr['number']}|{pr['html_url']}]",
         "Merge commit": f"[{sha}|https://github.com/{REPO}/commit/{sha}]",
         "Merge SHA": sha,
-        "Regression test source": file_links(test_files, sha),
+        "Regression test": extract_field(body, "Regression coverage"),
         "ADR / documentation": file_links(doc_files, sha),
     }
     if pr_checks["workflow_runs"]:
@@ -122,7 +136,7 @@ def fill_field(description, label, value):
     """Replace a field only if it holds 'TBD.' or a URL."""
     # Supports both 'h2. Label' and '*Label:*' styles.
     heading = rf"(?:h2\. {re.escape(label)}|\*{re.escape(label)}:\*)"
-    pattern = rf"(?m)^({heading}[ \t]*\r?\n?[ \t]*)(?:TBD\.|https?://\S+)"
+    pattern = rf"(?m)^({heading}\s*)(?:TBD\.|https?://\S+)"  # \s* spans blank lines
 
     # Lambda keeps backslashes in the value literal.
     updated, count = re.subn(pattern, lambda m: m.group(1) + value, description, count=1)
@@ -139,7 +153,8 @@ def update_issue(issue_key, evidence):
 
     updated = original
     for label, value in evidence.items():
-        updated = fill_field(updated, label, value)
+        if value is not None:  # keep TBD so a rerun can fill it
+            updated = fill_field(updated, label, value)
 
     if updated != original:
         call_api(url, auth, {"fields": {"description": updated}})
