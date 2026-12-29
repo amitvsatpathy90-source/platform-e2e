@@ -44,7 +44,7 @@ def jira_auth():
 def to_wiki(text):
     """Convert Markdown to Jira markup; None if empty or placeholder."""
     text = re.sub(r"(?m)^[ \t]*[-*] ", "* ", text.strip())
-    if not text or re.fullmatch(r"\[[^\]]*\]", text):
+    if not text or "```" in text or re.fullmatch(r"\[[^\]]*\]", text):
         return None
     return re.sub(r"`([^`]+)`", r"{{\1}}", text)
 
