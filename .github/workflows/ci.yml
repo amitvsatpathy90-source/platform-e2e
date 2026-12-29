@@ -10,8 +10,8 @@ permissions:
   contents: read  # least privilege
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true  # drop superseded runs
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true  # supersedes PR runs only
 
 jobs:
   # Compiles and runs the full test suite.
