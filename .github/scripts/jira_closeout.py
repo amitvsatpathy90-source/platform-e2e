@@ -29,7 +29,7 @@ def call_api(url, auth, body=None, method=None):
 
 def find_pr_runs(pr):
     """Successful PR CI runs for the head SHA."""
-    query = f"head_sha={pr['head' ['sha']}&event=pull_request&status=success"
+    query = f"head_sha={pr['head']['sha']}&event=pull_request&status=success"
     return github_get(f"actions/workflows/ci.yml/runs?{query}")["workflow_runs"]
 
 
