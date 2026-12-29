@@ -14,17 +14,23 @@ NOT_AVAILABLE = "N/A"
 
 # ---------- HTTP ----------
 
-def call_api(url, auth, body=None):
+def call_api(url, auth, body=None, method=None):
     """Send a JSON request; PUT when a body is given."""
     request = urllib.request.Request(
         url,
         data=json.dumps(body).encode() if body else None,
-        method="PUT" if body else "GET",
+        method=method or ("PUT" if body else "GET"),
         headers={"Authorization": auth, "Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         raw = response.read()
     return json.loads(raw) if raw else None
+
+
+def find_pr_runs(pr):
+    """Successful PR CI runs for the head SHA."""
+    query = f"head_sha={pr['head' ['sha']}&event=pull_request&status=success"
+    return github_get(f"actions/workflows/ci.yml/runs?{query}")["workflow_runs"]
 
 
 def github_get(path):
@@ -103,10 +109,7 @@ def find_merged_pr(sha):
 def build_evidence(run, pr):
     """Map each Jira field label to its value."""
     sha = run["head_sha"]
-    pr_checks = github_get(
-        f"actions/workflows/ci.yml/runs?head_sha={pr['head']['sha']}"
-        "&event=pull_request&status=success"
-    )
+    pr_runs = find_pr_runs(pr)
     changed = [f["filename"] for f in github_get(f"pulls/{pr['number']}/files?per_page=100")]
     body = (pr["body"] or "").replace("\r\n", "\n")
 
@@ -125,9 +128,35 @@ def build_evidence(run, pr):
         "Regression test source": file_links(test_files, sha),
         "ADR / documentation": file_links(doc_files, sha),
     }
-    if pr_checks["workflow_runs"]:
-        evidence["PR validation"] = run_link(pr_checks["workflow_runs"][0])
+    if pr_runs:
+        evidence["PR validation"] = run_link(pr_runs[0])
     return evidence
+
+
+# ---------- Pull request ----------
+
+def update_pr(number, key, run):
+    """Fill placeholder-only PR fields; PATCH only if changed."""
+    pr = github_get(f"pulls/{number}")  # fresh body
+    original = pr["body"] or ""
+    values = {
+        "Test results": summarize_tests(),
+        "Merge commit SHA": run["head_sha"],
+        "Main CI": f"{run['html_url']} — {run['conclusion']}",
+    }
+    for pr_run in find_pr_runs(pr)[:1]:  # absent: keep placeholder
+        values["PR validation"] = f"{pr_run['html_url']} — {pr_run['conclusion']}"
+
+    link = "- Issue: [PE2E-XX](https://amitvsatpathy90.atlassian.net/browse/PE2E-XX)"
+    body = original.replace(link, link.replace("PE2E-XX", key), 1)
+    for label, value in values.items():
+        # Matches only bracketed placeholders, never filled values.
+        pattern = rf"(?m)^(- {label}: )\[[^\]\n]*\](?: — \[[^\]\n]*\])?(?=\r?$)"
+        body = re.sub(pattern, lambda m: m.group(1) + value, body, count=1)
+
+    if body != original:
+        url = f"https://api.github.com/repos/{REPO}/pulls/{number}"
+        call_api(url, "Bearer " + os.environ["GH_TOKEN"], {"body": body}, "PATCH")
 
 
 # ---------- Jira ----------
@@ -167,7 +196,7 @@ def main():
         print("No PR or Jira key; nothing to do")
         return
 
-    update_issue(key.group(), build_evidence(run, pr))
+    update_pr(pr["number"], key.group(), run)
 
 
 if __name__ == "__main__":
