@@ -118,11 +118,11 @@ def build_evidence(run, pr):
         "Command": extract_field(body, "Commands executed"),
         "Result": summarize_tests(),
         "Post-merge main verification": run_link(run),
-        "Regression test": extract_bullets(body, "Regression coverage:"),
         "PR": f"[PR #{pr['number']}|{pr['html_url']}]",
         "Merge commit": f"[{sha}|https://github.com/{REPO}/commit/{sha}]",
         "Merge SHA": sha,
         "Regression test": extract_field(body, "Regression coverage"),
+        "Regression test source": file_links(test_files, sha),
         "ADR / documentation": file_links(doc_files, sha),
     }
     if pr_checks["workflow_runs"]:
@@ -133,7 +133,7 @@ def build_evidence(run, pr):
 # ---------- Jira ----------
 
 def fill_field(description, label, value):
-    """Replace a field only if it holds 'TBD.' or a URL."""
+    """Replace a field only if it holds 'TBD.'"""
     heading = rf"(?:h[1-6]\. {re.escape(label)}|\*{re.escape(label)}:\*)"  # any heading level
     pattern = rf"(?m)^({heading}\s*)TBD\."  # never overwrites filled values
 
